@@ -84,7 +84,7 @@ export function QuickScheduleBar({
                 type="button"
                 onClick={() => onSelectDate(opt.iso)}
                 className={cn(
-                  'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                  'rounded-full border px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer',
                   active
                     ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -97,8 +97,8 @@ export function QuickScheduleBar({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <Clock className="h-3 w-3 text-[var(--text-tertiary)] shrink-0" />
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-1.5 pt-0.5 sm:flex sm:flex-wrap sm:items-center">
+        <Clock className="hidden h-3 w-3 text-[var(--text-tertiary)] shrink-0 sm:block" />
         {sessionPresets.map((preset) => {
           const active =
             currentDuration === preset.durationType &&
@@ -116,7 +116,7 @@ export function QuickScheduleBar({
                 })
               }
               className={cn(
-                'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                'truncate rounded-full border px-2.5 py-1.5 sm:py-1 text-[11px] font-medium transition-colors cursor-pointer',
                 active
                   ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',

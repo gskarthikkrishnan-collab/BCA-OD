@@ -10,10 +10,15 @@ import {
   firebaseListStaff,
   firebaseMarkNotificationRead,
   firebaseReviewOdRequest,
+  firebaseSubmitCompletionEvidence,
   firebaseSubmitOdRequest,
-  firebaseSubmitSportsCompletion,
+  firebaseSubscribeApprovalHistory,
+  firebaseSubscribeNotifications,
+  firebaseSubscribeOdRequest,
+  firebaseSubscribeOdRequests,
+  firebaseSubscribeStaff,
+  firebaseVerifyCompletionEvidence,
   firebaseVerifyOdRef,
-  firebaseVerifySportsCompletion,
 } from './firebase/odService';
 import { uploadDocumentToCloudinary } from './cloudinary/uploadService';
 import { buildClientPreviewOdPdf, triggerPdfDownload } from '@/lib/pdfDocument';
@@ -43,9 +48,27 @@ export const dataRepository = {
     return firebaseListOdRequests(user);
   },
 
+  subscribeOdRequests(
+    user: UserProfile,
+    onData: (items: OdRequest[]) => void,
+    onError?: (err: Error) => void,
+  ): () => void {
+    if (!isFirebaseConfigured) return () => {};
+    return firebaseSubscribeOdRequests(user, onData, onError);
+  },
+
   async getOdRequest(id: string): Promise<OdRequest | null> {
     assertFirebaseReady();
     return firebaseGetOdRequest(id);
+  },
+
+  subscribeOdRequest(
+    id: string,
+    onData: (req: OdRequest | null) => void,
+    onError?: (err: Error) => void,
+  ): () => void {
+    if (!isFirebaseConfigured) return () => {};
+    return firebaseSubscribeOdRequest(id, onData, onError);
   },
 
   async getApprovalHistory(
@@ -54,6 +77,16 @@ export const dataRepository = {
   ): Promise<ApprovalHistoryEntry[]> {
     assertFirebaseReady();
     return firebaseGetApprovalHistory(requestId, user);
+  },
+
+  subscribeApprovalHistory(
+    requestId: string,
+    user: UserProfile | null | undefined,
+    onData: (entries: ApprovalHistoryEntry[]) => void,
+    onError?: (err: Error) => void,
+  ): () => void {
+    if (!isFirebaseConfigured || !user) return () => {};
+    return firebaseSubscribeApprovalHistory(requestId, user, onData, onError);
   },
 
   async uploadAttachment(
@@ -105,7 +138,7 @@ export const dataRepository = {
     },
   ): Promise<OdRequest> {
     assertFirebaseReady();
-    return firebaseSubmitSportsCompletion(user, input);
+    return firebaseSubmitCompletionEvidence(user, input);
   },
 
   async verifySportsCompletion(
@@ -117,7 +150,7 @@ export const dataRepository = {
     },
   ): Promise<OdRequest> {
     assertFirebaseReady();
-    return firebaseVerifySportsCompletion(actor, input);
+    return firebaseVerifyCompletionEvidence(actor, input);
   },
 
   async downloadApprovedOdPdf(request: OdRequest): Promise<void> {
@@ -142,6 +175,15 @@ export const dataRepository = {
   async listNotifications(userId: string): Promise<AppNotification[]> {
     assertFirebaseReady();
     return firebaseListNotifications(userId);
+  },
+
+  subscribeNotifications(
+    userId: string,
+    onData: (items: AppNotification[]) => void,
+    onError?: (err: Error) => void,
+  ): () => void {
+    if (!isFirebaseConfigured || !userId) return () => {};
+    return firebaseSubscribeNotifications(userId, onData, onError);
   },
 
   async markNotificationRead(notificationId: string): Promise<void> {
@@ -170,6 +212,15 @@ export const dataRepository = {
   async listStaff(departmentId?: string): Promise<UserProfile[]> {
     assertFirebaseReady();
     return firebaseListStaff(departmentId);
+  },
+
+  subscribeStaff(
+    departmentId: string | undefined,
+    onData: (users: UserProfile[]) => void,
+    onError?: (err: Error) => void,
+  ): () => void {
+    if (!isFirebaseConfigured) return () => {};
+    return firebaseSubscribeStaff(departmentId, onData, onError);
   },
 
   async getSystemSettings(): Promise<SystemSettings> {

@@ -219,4 +219,56 @@ describe('UI, Motion & Scanner Components', () => {
     expect(logo).toBeInTheDocument();
     expect(logo).toHaveClass('h-9', 'w-9');
   });
+
+  it('shows Submit Certificate action and Staff Download button for Event Participation ODs', async () => {
+    const onSubmitCert = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <RequestCard
+          request={TEST_REQUESTS.approved}
+          onTrack={vi.fn()}
+          onSubmitCertificate={onSubmitCert}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Certificate Pending')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Submit Certificate/i }));
+    expect(onSubmitCert).toHaveBeenCalledWith(TEST_REQUESTS.approved);
+
+    rerender(
+      <MemoryRouter>
+        <RequestCard
+          request={{
+            ...TEST_REQUESTS.approved,
+            completionStatus: 'submitted',
+            completionAttachments: [
+              {
+                id: 'cert_1',
+                name: 'hackathon-certificate.pdf',
+                type: 'certificate',
+                mimeType: 'application/pdf',
+                sizeBytes: 24500,
+                storagePath: 'digital-od/stu/cert.pdf',
+                downloadUrl: 'https://res.cloudinary.com/demo/raw/upload/cert.pdf',
+                uploadedAt: '2026-12-08T12:00:00.000Z',
+              },
+            ],
+          }}
+          showStudent
+          defaultExpanded
+          onTrack={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Certificate Submitted')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /View details/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Participation Certificates')).toBeInTheDocument();
+      expect(screen.getByText('hackathon-certificate.pdf')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    });
+  });
 });

@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { dataRepository } from '@/services/dataRepository';
+import { isFirebaseConfigured } from '@/services/firebase/config';
 import type {
   AttachmentRecord,
   CertificateAvailability,
@@ -11,6 +13,16 @@ import type {
 
 export function useOdRequests() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!user || !isFirebaseConfigured) return;
+    const unsubscribe = dataRepository.subscribeOdRequests(user, (items) => {
+      queryClient.setQueryData(['odRequests', user.uid, user.role], items);
+    });
+    return () => unsubscribe();
+  }, [user, queryClient]);
+
   return useQuery({
     queryKey: ['odRequests', user?.uid, user?.role],
     queryFn: () => {
@@ -18,24 +30,47 @@ export function useOdRequests() {
       return dataRepository.listOdRequests(user);
     },
     enabled: Boolean(user),
+    staleTime: Infinity,
   });
 }
 
 export function useOdRequestDetail(requestId?: string) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!requestId || !isFirebaseConfigured) return;
+    const unsubscribe = dataRepository.subscribeOdRequest(requestId, (item) => {
+      queryClient.setQueryData(['odRequest', requestId], item);
+    });
+    return () => unsubscribe();
+  }, [requestId, queryClient]);
+
   return useQuery({
     queryKey: ['odRequest', requestId],
     queryFn: () => (requestId ? dataRepository.getOdRequest(requestId) : Promise.resolve(null)),
     enabled: Boolean(requestId),
+    staleTime: Infinity,
   });
 }
 
 export function useApprovalHistory(requestId?: string) {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!requestId || !user || !isFirebaseConfigured) return;
+    const unsubscribe = dataRepository.subscribeApprovalHistory(requestId, user, (entries) => {
+      queryClient.setQueryData(['approvalHistory', requestId, user.uid], entries);
+    });
+    return () => unsubscribe();
+  }, [requestId, user, queryClient]);
+
   return useQuery({
     queryKey: ['approvalHistory', requestId, user?.uid],
     queryFn: () =>
       requestId ? dataRepository.getApprovalHistory(requestId, user) : Promise.resolve([]),
     enabled: Boolean(requestId && user),
+    staleTime: Infinity,
   });
 }
 

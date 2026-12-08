@@ -126,22 +126,23 @@ export function NewOdWizard({
             whileTap={{ scale: 0.98 }}
             transition={SPRING_LIQUID}
             onClick={() => setSelectedOdType('event_participation')}
-            className="group flex flex-col justify-between gap-4 rounded-[22px] border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-4 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60 cursor-pointer"
+            className="group flex flex-row items-center gap-3.5 rounded-[20px] border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/60 cursor-pointer sm:flex-col sm:items-stretch sm:justify-between sm:gap-4 sm:rounded-[22px] sm:p-4"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-card)] border border-[var(--border-hairline)] text-[var(--text-primary)]">
                 <Award className="h-5 w-5" />
               </span>
-              <ArrowRight className="h-4 w-4 text-[var(--text-tertiary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text-primary)]" />
+              <ArrowRight className="hidden h-4 w-4 text-[var(--text-tertiary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text-primary)] sm:block" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Event Participation OD
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-0.5 sm:mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 Hackathons, workshops, conferences, symposiums, contests &amp; seminars.
               </p>
             </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--text-primary)] sm:hidden" />
           </motion.button>
 
           <motion.button
@@ -150,15 +151,15 @@ export function NewOdWizard({
             whileTap={{ scale: 0.98 }}
             transition={SPRING_LIQUID}
             onClick={() => setSelectedOdType('internal_department_work')}
-            className="group flex flex-col justify-between gap-4 rounded-[22px] border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/45 p-4 text-left transition-colors hover:border-[var(--status-pending)] hover:bg-[var(--status-pending-bg)]/75 cursor-pointer"
+            className="group flex flex-row items-center gap-3.5 rounded-[20px] border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/45 p-3.5 text-left transition-colors hover:border-[var(--status-pending)] hover:bg-[var(--status-pending-bg)]/75 cursor-pointer sm:flex-col sm:items-stretch sm:justify-between sm:gap-4 sm:rounded-[22px] sm:p-4"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--status-pending-bg)] border border-[var(--status-pending-border)] text-[var(--status-pending)]">
                 <Building2 className="h-5 w-5" />
               </span>
-              <ArrowRight className="h-4 w-4 text-[var(--status-pending)] transition-transform group-hover:translate-x-0.5" />
+              <ArrowRight className="hidden h-4 w-4 text-[var(--status-pending)] transition-transform group-hover:translate-x-0.5 sm:block" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Internal Dept Work
@@ -167,10 +168,11 @@ export function NewOdWizard({
                   No proof
                 </span>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-0.5 sm:mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 Department coordination, technical support, lab setup &amp; volunteering.
               </p>
             </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--status-pending)] transition-transform group-hover:translate-x-0.5 sm:hidden" />
           </motion.button>
 
           <motion.button
@@ -179,30 +181,31 @@ export function NewOdWizard({
             whileTap={{ scale: 0.98 }}
             transition={SPRING_LIQUID}
             onClick={() => setSelectedOdType('sports')}
-            className="group flex flex-col justify-between gap-4 rounded-[22px] border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/45 p-4 text-left transition-colors hover:border-[var(--status-approved)] hover:bg-[var(--status-approved-bg)]/75 cursor-pointer"
+            className="group flex flex-row items-center gap-3.5 rounded-[20px] border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/45 p-3.5 text-left transition-colors hover:border-[var(--status-approved)] hover:bg-[var(--status-approved-bg)]/75 cursor-pointer sm:flex-col sm:items-stretch sm:justify-between sm:gap-4 sm:rounded-[22px] sm:p-4"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--status-approved-bg)] border border-[var(--status-approved-border)] text-[var(--status-approved)]">
                 <Trophy className="h-5 w-5" />
               </span>
-              <ArrowRight className="h-4 w-4 text-[var(--status-approved)] transition-transform group-hover:translate-x-0.5" />
+              <ArrowRight className="hidden h-4 w-4 text-[var(--status-approved)] transition-transform group-hover:translate-x-0.5 sm:block" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">Sports OD</h3>
                 <span className="rounded-full border border-[var(--status-approved-border)] bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-medium text-[var(--status-approved)]">
                   Athletics &amp; Meets
                 </span>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-0.5 sm:mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 College practice, training camps, trials &amp; inter-college tournaments.
               </p>
             </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--status-approved)] transition-transform group-hover:translate-x-0.5 sm:hidden" />
           </motion.button>
         </div>
 
         <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
-          <AnimatedButton variant="ghost" onClick={onClose}>
+          <AnimatedButton variant="ghost" onClick={onClose} className="w-full sm:w-auto">
             Cancel
           </AnimatedButton>
         </div>
@@ -520,7 +523,7 @@ function EventParticipationWizard({
               error={errors.venue}
             />
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:gap-3.5">
               <FormInput
                 type="date"
                 label="Event Start Date"
@@ -537,7 +540,7 @@ function EventParticipationWizard({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
               <FormInput
                 type="time"
                 label="Start Time"
@@ -578,18 +581,18 @@ function EventParticipationWizard({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
                 Student Profile (Auto-filled)
               </p>
-              <div className="mt-2 grid grid-cols-2 gap-y-1.5 gap-x-4">
-                <div>
+              <div className="mt-2 grid grid-cols-1 gap-y-1.5 gap-x-4 min-[360px]:grid-cols-2">
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Name: </span>
                   <span className="font-medium text-[var(--text-primary)]">{user?.name}</span>
                 </div>
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Reg No: </span>
                   <span className="font-mono font-medium text-[var(--text-primary)]">
                     {user?.registerNumber ?? '—'}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Dept: </span>
                   <span className="font-medium text-[var(--text-primary)]">
                     {user?.departmentCode} · Y{user?.year ?? 1}-{user?.section ?? 'A'}
@@ -625,7 +628,7 @@ function EventParticipationWizard({
               }}
             />
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:gap-3.5">
               <FormInput
                 type="date"
                 label="OD Start Date"
@@ -891,11 +894,11 @@ function EventParticipationWizard({
 
       {/* Footer navigation */}
       {(step < 3 || (submitStatus !== 'loading' && submitStatus !== 'success')) && (
-        <div className="mt-6 flex flex-col-reverse gap-2.5 border-t border-[var(--border-hairline)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sticky -bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-20 -mx-4 -mb-[calc(env(safe-area-inset-bottom,0px)+1rem)] mt-6 flex items-center justify-between gap-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-card)]/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] backdrop-blur-md sm:static sm:mx-0 sm:mb-0 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none">
           {step > 0 ? (
             <AnimatedButton
               variant="ghost"
-              className="w-full sm:w-auto"
+              className="shrink-0 min-w-[84px] sm:min-w-0 sm:w-auto"
               onClick={() => goToStep(Math.max(0, step - 1))}
               disabled={submitStatus === 'loading'}
             >
@@ -903,20 +906,24 @@ function EventParticipationWizard({
               <span>Back</span>
             </AnimatedButton>
           ) : (
-            <AnimatedButton variant="ghost" className="w-full sm:w-auto" onClick={onClose}>
+            <AnimatedButton
+              variant="ghost"
+              className="shrink-0 min-w-[84px] sm:min-w-0 sm:w-auto"
+              onClick={onClose}
+            >
               Cancel
             </AnimatedButton>
           )}
 
           {step < 3 ? (
-            <AnimatedButton variant="primary" className="w-full sm:w-auto" onClick={handleNext}>
+            <AnimatedButton variant="primary" className="flex-1 sm:flex-none sm:w-auto" onClick={handleNext}>
               <span>Continue</span>
               <ArrowRight className="h-4 w-4" />
             </AnimatedButton>
           ) : (
             <AnimatedButton
               variant="secondary"
-              className="w-full sm:w-auto"
+              className="flex-1 sm:flex-none sm:w-auto"
               onClick={() => handleSubmit(true)}
               disabled={submitStatus === 'loading'}
             >

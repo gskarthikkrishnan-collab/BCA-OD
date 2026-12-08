@@ -8,7 +8,7 @@ interface BaseFieldProps {
 }
 
 const baseInputClasses =
-  'w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] transition-colors focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)] focus:outline-none disabled:opacity-60';
+  'min-h-[44px] w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] transition-colors focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)] focus:outline-none disabled:opacity-60';
 
 export const FormInput = forwardRef<
   HTMLInputElement,

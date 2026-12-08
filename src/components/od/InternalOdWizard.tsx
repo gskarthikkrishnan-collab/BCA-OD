@@ -341,24 +341,24 @@ export function InternalOdWizard({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
                 Student Profile (Auto-filled)
               </p>
-              <div className="mt-2 grid grid-cols-2 gap-y-1.5 gap-x-4">
-                <div>
+              <div className="mt-2 grid grid-cols-1 gap-y-1.5 gap-x-4 min-[360px]:grid-cols-2">
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Name: </span>
                   <span className="font-medium text-[var(--text-primary)]">{user?.name}</span>
                 </div>
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Reg No: </span>
                   <span className="font-mono font-medium text-[var(--text-primary)]">
                     {user?.registerNumber ?? '—'}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Dept: </span>
                   <span className="font-medium text-[var(--text-primary)]">
                     {user?.departmentCode ?? 'BCA'} · Y{user?.year ?? 1}-{user?.section ?? 'A'}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 truncate">
                   <span className="text-[var(--text-secondary)]">Proof: </span>
                   <span className="font-medium text-[var(--status-pending)]">Not required</span>
                 </div>
@@ -420,7 +420,7 @@ export function InternalOdWizard({
                       type="button"
                       onClick={() => updateField('workLocation', loc)}
                       className={cn(
-                        'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                        'rounded-full border px-3 py-1.5 text-xs sm:px-2.5 sm:py-1 sm:text-[11px] font-medium transition-colors cursor-pointer',
                         selected
                           ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                           : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -496,7 +496,7 @@ export function InternalOdWizard({
               }}
             />
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:gap-3.5">
               <FormInput
                 type="date"
                 label="OD Start Date"
@@ -525,7 +525,7 @@ export function InternalOdWizard({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5">
               <FormInput
                 type="time"
                 label="Start Time"
@@ -540,18 +540,20 @@ export function InternalOdWizard({
                 onChange={(e) => updateField('endTime', e.target.value)}
                 error={errors.endTime}
               />
-              <FormSelect
-                label="OD Duration"
-                value={form.durationType}
-                onChange={(e) => updateField('durationType', e.target.value as DurationType)}
-                error={errors.durationType}
-              >
-                {DURATION_TYPES.map((dt) => (
-                  <option key={dt} value={dt}>
-                    {durationLabel(dt)}
-                  </option>
-                ))}
-              </FormSelect>
+              <div className="col-span-2 sm:col-span-1">
+                <FormSelect
+                  label="OD Duration"
+                  value={form.durationType}
+                  onChange={(e) => updateField('durationType', e.target.value as DurationType)}
+                  error={errors.durationType}
+                >
+                  {DURATION_TYPES.map((dt) => (
+                    <option key={dt} value={dt}>
+                      {durationLabel(dt)}
+                    </option>
+                  ))}
+                </FormSelect>
+              </div>
             </div>
 
             <FormInput
@@ -766,11 +768,11 @@ export function InternalOdWizard({
       </AnimatePresence>
 
       {(step < 2 || (submitStatus !== 'loading' && submitStatus !== 'success')) && (
-        <div className="mt-6 flex flex-col-reverse gap-2.5 border-t border-[var(--border-hairline)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sticky -bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-20 -mx-4 -mb-[calc(env(safe-area-inset-bottom,0px)+1rem)] mt-6 flex items-center justify-between gap-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-card)]/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] backdrop-blur-md sm:static sm:mx-0 sm:mb-0 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none">
           {step > 0 ? (
             <AnimatedButton
               variant="ghost"
-              className="w-full sm:w-auto"
+              className="shrink-0 min-w-[84px] sm:min-w-0 sm:w-auto"
               onClick={() => goToStep(Math.max(0, step - 1))}
               disabled={submitStatus === 'loading'}
             >
@@ -778,20 +780,24 @@ export function InternalOdWizard({
               <span>Back</span>
             </AnimatedButton>
           ) : (
-            <AnimatedButton variant="ghost" className="w-full sm:w-auto" onClick={onClose}>
+            <AnimatedButton
+              variant="ghost"
+              className="shrink-0 min-w-[84px] sm:min-w-0 sm:w-auto"
+              onClick={onClose}
+            >
               Cancel
             </AnimatedButton>
           )}
 
           {step < 2 ? (
-            <AnimatedButton variant="primary" className="w-full sm:w-auto" onClick={handleNext}>
+            <AnimatedButton variant="primary" className="flex-1 sm:flex-none sm:w-auto" onClick={handleNext}>
               <span>Continue</span>
               <ArrowRight className="h-4 w-4" />
             </AnimatedButton>
           ) : (
             <AnimatedButton
               variant="secondary"
-              className="w-full sm:w-auto"
+              className="flex-1 sm:flex-none sm:w-auto"
               onClick={() => handleSubmit(true)}
               disabled={submitStatus === 'loading'}
             >

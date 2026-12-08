@@ -4,17 +4,20 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   runTransaction,
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { getFirebaseClients } from './config';
 import {
   ensureDepartmentsInitialized,
   fetchFacultyDirectory,
   fetchStaffDirectory,
+  subscribeStaffDirectory,
 } from './authService';
 import { BCA_DEPARTMENT, DEFAULT_SYSTEM_SETTINGS } from '@/lib/seedData';
 import { assertTransitionAuthorized } from '@/lib/stateMachine';
@@ -50,18 +53,7 @@ function assertClients() {
   return clients;
 }
 
-export async function firebaseListOdRequests(user: UserProfile): Promise<OdRequest[]> {
-  const { db } = assertClients();
-  const col = collection(db, 'odRequests');
-
-  const q =
-    user.role === 'student'
-      ? query(col, where('studentId', '==', user.uid))
-      : query(col, where('departmentId', '==', BCA_DEPARTMENT.id));
-
-  const snap = await getDocs(q);
-  const items = snap.docs.map((d) => ({ ...(d.data() as Omit<OdRequest, 'id'>), id: d.id }));
-
+function filterOdRequestsForUser(user: UserProfile, items: OdRequest[]): OdRequest[] {
   const filtered =
     user.role === 'faculty'
       ? items.filter((r) => {
@@ -82,11 +74,66 @@ export async function firebaseListOdRequests(user: UserProfile): Promise<OdReque
   return filtered.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+function buildOdRequestsQuery(db: ReturnType<typeof assertClients>['db'], user: UserProfile) {
+  const col = collection(db, 'odRequests');
+  return user.role === 'student'
+    ? query(col, where('studentId', '==', user.uid))
+    : query(col, where('departmentId', '==', BCA_DEPARTMENT.id));
+}
+
+export async function firebaseListOdRequests(user: UserProfile): Promise<OdRequest[]> {
+  const { db } = assertClients();
+  const snap = await getDocs(buildOdRequestsQuery(db, user));
+  const items = snap.docs.map((d) => ({ ...(d.data() as Omit<OdRequest, 'id'>), id: d.id }));
+  return filterOdRequestsForUser(user, items);
+}
+
+export function firebaseSubscribeOdRequests(
+  user: UserProfile,
+  onData: (items: OdRequest[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients) return () => {};
+  return onSnapshot(
+    buildOdRequestsQuery(clients.db, user),
+    (snap) => {
+      const items = snap.docs.map((d) => ({ ...(d.data() as Omit<OdRequest, 'id'>), id: d.id }));
+      onData(filterOdRequestsForUser(user, items));
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
+}
+
 export async function firebaseGetOdRequest(id: string): Promise<OdRequest | null> {
   const { db } = assertClients();
   const snap = await getDoc(doc(db, 'odRequests', id));
   if (!snap.exists()) return null;
   return { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
+}
+
+export function firebaseSubscribeOdRequest(
+  id: string,
+  onData: (req: OdRequest | null) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients) return () => {};
+  return onSnapshot(
+    doc(clients.db, 'odRequests', id),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData({ ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id });
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
 }
 
 export async function firebaseGetApprovalHistory(
@@ -103,6 +150,33 @@ export async function firebaseGetApprovalHistory(
   return snap.docs
     .map((d) => ({ ...(d.data() as Omit<ApprovalHistoryEntry, 'id'>), id: d.id }))
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+}
+
+export function firebaseSubscribeApprovalHistory(
+  requestId: string,
+  user: UserProfile | null | undefined,
+  onData: (entries: ApprovalHistoryEntry[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients || !user) return () => {};
+  const col = collection(clients.db, 'approvalHistory');
+  const q =
+    user.role === 'student'
+      ? query(col, where('requestId', '==', requestId), where('studentId', '==', user.uid))
+      : query(col, where('requestId', '==', requestId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const entries = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<ApprovalHistoryEntry, 'id'>), id: d.id }))
+        .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+      onData(entries);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
 }
 
 export async function firebaseSubmitOdRequest(
@@ -377,7 +451,7 @@ export async function firebaseSubmitOdRequest(
       odType: 'event_participation',
       proofRequired: true,
       completionVerificationRequired: true,
-      completionStatus: cleanAttachments.length > 0 ? 'submitted' : 'pending',
+      completionStatus: 'pending',
       eventName: eventPayload.eventName.trim(),
       eventCategory: eventPayload.eventCategory,
       organizer: eventPayload.organizer.trim(),
@@ -698,32 +772,41 @@ export async function firebaseSubmitSportsCompletion(
 ): Promise<OdRequest> {
   const { db } = assertClients();
   const reqRef = doc(db, 'odRequests', input.requestId);
+  const deptRef = doc(db, 'departments', BCA_DEPARTMENT.id);
   const now = new Date().toISOString();
 
   return runTransaction(db, async (tx) => {
-    const snap = await tx.get(reqRef);
+    const [snap, deptSnap] = await Promise.all([tx.get(reqRef), tx.get(deptRef)]);
     if (!snap.exists()) {
-      throw new Error('Sports OD request not found.');
+      throw new Error('OD request not found.');
     }
     const existing = { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
+    const odType = existing.odType ?? 'event_participation';
 
     if (existing.studentId !== user.uid) {
       throw new Error('Only the submitting student can upload completion evidence.');
     }
-    if (existing.odType !== 'sports' || existing.status !== 'approved') {
-      throw new Error('Completion verification applies only to approved Sports OD requests.');
+    if (odType === 'internal_department_work') {
+      throw new Error('Internal Department Work ODs do not require completion certificates.');
+    }
+    if (existing.status !== 'approved') {
+      throw new Error('Participation certificates can be submitted after OD approval.');
     }
     if (!existing.completionVerificationRequired) {
-      throw new Error('Completion verification is not required for internal sports practice.');
+      throw new Error('Completion verification is not required for this activity.');
     }
 
     const effectiveAvail = input.certificateAvailability ?? existing.certificateAvailability;
     const cleanAttachments = sanitizeFirestoreData(input.completionAttachments ?? []);
 
-    if (effectiveAvail === 'yes' && cleanAttachments.length === 0) {
+    if (odType === 'event_participation' && cleanAttachments.length === 0) {
+      throw new Error('Upload your participation certificate or completion proof before submitting.');
+    }
+    if (odType === 'sports' && effectiveAvail === 'yes' && cleanAttachments.length === 0) {
       throw new Error('Upload your participation certificate to complete verification.');
     }
     if (
+      odType === 'sports' &&
       effectiveAvail === 'no' &&
       cleanAttachments.length === 0 &&
       (!input.completionNotes || input.completionNotes.trim().length < 5)
@@ -764,21 +847,40 @@ export async function firebaseSubmitSportsCompletion(
       }),
     );
 
-    if (existing.sportsCoordinatorId) {
+    const recipients = new Set<string>();
+    if (existing.sportsCoordinatorId) recipients.add(existing.sportsCoordinatorId);
+    if (existing.facultyApproverId) recipients.add(existing.facultyApproverId);
+    if (existing.hodApproverId) recipients.add(existing.hodApproverId);
+    if (existing.studentSnapshot.classAdvisorId) {
+      recipients.add(existing.studentSnapshot.classAdvisorId);
+    }
+    if (deptSnap.exists()) {
+      const hodId = (deptSnap.data() as Department).hodId;
+      if (hodId && hodId !== user.uid) recipients.add(hodId);
+    }
+
+    const titleText = existing.activityName ?? existing.eventName;
+    recipients.forEach((recipientId) => {
+      if (recipientId === user.uid) return;
       tx.set(doc(collection(db, 'notifications')), {
-        userId: existing.sportsCoordinatorId,
+        userId: recipientId,
         requestId: existing.id,
-        title: 'Sports Completion Evidence Submitted',
-        message: `${user.name} submitted post-activity proof for "${existing.activityName ?? existing.eventName}".`,
+        title:
+          odType === 'sports'
+            ? 'Sports Completion Evidence Submitted'
+            : 'Participation Certificate Uploaded',
+        message: `${user.name} submitted post-event completion proof for "${titleText}".`,
         type: 'info',
         isRead: false,
         createdAt: now,
       });
-    }
+    });
 
     return { ...existing, ...patch };
   });
 }
+
+export const firebaseSubmitCompletionEvidence = firebaseSubmitSportsCompletion;
 
 export async function firebaseVerifySportsCompletion(
   actor: UserProfile,
@@ -798,6 +900,7 @@ export async function firebaseVerifySportsCompletion(
       throw new Error('OD request not found.');
     }
     const existing = { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
+    const odType = existing.odType ?? 'event_participation';
 
     if (!actor.isActive || (actor.role !== 'faculty' && actor.role !== 'hod')) {
       throw new Error('Only authorized staff or HOD may verify completion.');
@@ -805,8 +908,8 @@ export async function firebaseVerifySportsCompletion(
     if (actor.uid === existing.studentId || actor.departmentId !== existing.departmentId) {
       throw new Error('You are not authorized to verify this student request.');
     }
-    if (existing.odType !== 'sports' || existing.status !== 'approved') {
-      throw new Error('Only approved Sports OD requests can be completion-verified.');
+    if (odType === 'internal_department_work' || existing.status !== 'approved') {
+      throw new Error('Only approved Event Participation or Sports OD requests can be completion-verified.');
     }
     if (input.decision === 'request_update' && (!input.notes || input.notes.trim().length < 5)) {
       throw new Error('Specify what evidence or correction is needed (min 5 characters).');
@@ -844,8 +947,10 @@ export async function firebaseVerifySportsCompletion(
       requestId: existing.id,
       title:
         input.decision === 'verify'
-          ? 'Sports Participation Verified'
-          : 'Sports Completion Proof Update Requested',
+          ? odType === 'sports'
+            ? 'Sports Participation Verified'
+            : 'Participation Certificate Verified'
+          : 'Completion Certificate Update Requested',
       message:
         input.decision === 'verify'
           ? `${actor.name} verified completion for "${existing.activityName ?? existing.eventName}".`
@@ -859,16 +964,27 @@ export async function firebaseVerifySportsCompletion(
   });
 }
 
+export const firebaseVerifyCompletionEvidence = firebaseVerifySportsCompletion;
+
 export function extractApprovalRefFromQr(rawText: string): string {
   const trimmed = rawText.trim();
   if (!trimmed) return '';
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { approvalRef?: string; ref?: string };
+      const embedded = parsed.approvalRef ?? parsed.ref;
+      if (embedded) return embedded.trim().toUpperCase();
+    } catch {
+      // ignore invalid JSON
+    }
+  }
   try {
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       const url = new URL(trimmed);
       const parts = url.pathname.split('/').filter(Boolean);
       const verifyIdx = parts.findIndex((p) => p.toLowerCase() === 'verify');
       if (verifyIdx !== -1 && parts[verifyIdx + 1]) {
-        return decodeURIComponent(parts[verifyIdx + 1]!).toUpperCase();
+        return decodeURIComponent(parts[verifyIdx + 1]!).trim().toUpperCase();
       }
       const queryRef = url.searchParams.get('ref');
       if (queryRef) return queryRef.trim().toUpperCase();
@@ -891,66 +1007,93 @@ export async function firebaseVerifyOdRef(
   if (!refCode) return null;
 
   const { db } = assertClients();
+  const isStaff = Boolean(
+    staffActor && (staffActor.role === 'faculty' || staffActor.role === 'hod'),
+  );
+
   const snap = await getDoc(doc(db, 'publicVerifications', refCode));
   if (snap.exists()) {
     const pub = snap.data() as PublicVerificationResult;
-    if (staffActor && (staffActor.role === 'faculty' || staffActor.role === 'hod')) {
-      const reqSnap = await getDocs(
-        query(collection(db, 'odRequests'), where('approvalRef', '==', refCode), limit(1)),
-      );
-      if (!reqSnap.empty) {
-        const reqDoc = reqSnap.docs[0]!;
-        const data = reqDoc.data() as OdRequest;
-        return {
-          ...pub,
-          requestId: reqDoc.id,
-          odType: data.odType ?? pub.odType ?? 'event_participation',
-          sportName: data.sportName ?? pub.sportName,
-          representationLevel: data.representationLevel ?? pub.representationLevel,
-          studentFullName: data.studentSnapshot.name,
-        };
+    if (isStaff) {
+      try {
+        // Must include departmentId == BCA_DEPARTMENT.id to satisfy Firestore Security Rules
+        const reqSnap = await getDocs(
+          query(
+            collection(db, 'odRequests'),
+            where('departmentId', '==', BCA_DEPARTMENT.id),
+            where('approvalRef', '==', refCode),
+            limit(1),
+          ),
+        );
+        if (!reqSnap.empty) {
+          const reqDoc = reqSnap.docs[0]!;
+          const data = reqDoc.data() as OdRequest;
+          return {
+            ...pub,
+            requestId: reqDoc.id,
+            odType: data.odType ?? pub.odType ?? 'event_participation',
+            sportName: data.sportName ?? pub.sportName,
+            representationLevel: data.representationLevel ?? pub.representationLevel,
+            studentFullName: data.studentSnapshot.name,
+          };
+        }
+      } catch {
+        // Return verified public result even if enrichment lookup is constrained
       }
     }
     return pub;
   }
 
-  if (staffActor && (staffActor.role === 'faculty' || staffActor.role === 'hod')) {
-    const byRef = await getDocs(
-      query(collection(db, 'odRequests'), where('approvalRef', '==', refCode), limit(1)),
-    );
-    const matchedDoc = !byRef.empty
-      ? byRef.docs[0]!
-      : await getDoc(doc(db, 'odRequests', rawInput.trim()));
+  if (isStaff) {
+    try {
+      // Scoped to BCA_DEPARTMENT.id to satisfy Firestore Security Rules for Faculty/HOD
+      const byRef = await getDocs(
+        query(
+          collection(db, 'odRequests'),
+          where('departmentId', '==', BCA_DEPARTMENT.id),
+          where('approvalRef', '==', refCode),
+          limit(1),
+        ),
+      );
+      const rawIdCandidate = rawInput.trim();
+      const matchedDoc = !byRef.empty
+        ? byRef.docs[0]!
+        : rawIdCandidate && !rawIdCandidate.includes('/')
+          ? await getDoc(doc(db, 'odRequests', rawIdCandidate))
+          : null;
 
-    if (matchedDoc.exists()) {
-      const od = { ...(matchedDoc.data() as Omit<OdRequest, 'id'>), id: matchedDoc.id };
-      const settings = await firebaseGetSystemSettings();
-      return {
-        valid: od.status === 'approved',
-        requestId: od.id,
-        approvalRef: od.approvalRef ?? od.id,
-        status: od.status,
-        odType: od.odType ?? 'event_participation',
-        ...(od.sportName ? { sportName: od.sportName } : {}),
-        ...(od.representationLevel ? { representationLevel: od.representationLevel } : {}),
-        studentMaskedName: maskStudentName(od.studentSnapshot.name),
-        studentFullName: od.studentSnapshot.name,
-        registerNumber: od.studentSnapshot.registerNumber,
-        departmentCode: od.studentSnapshot.departmentCode,
-        eventName: od.activityName ?? od.workTitle ?? od.eventName,
-        organizer:
-          od.odType === 'internal_department_work'
-            ? `Internal Work · ${od.assignedFacultyName ?? 'BCA Faculty'}`
-            : od.odType === 'sports'
-              ? `${od.sportName ?? 'Sports'} · ${od.organizerName ?? od.organizer}`
-              : od.organizer,
-        odStartDate: od.odStartDate,
-        odEndDate: od.odEndDate,
-        approvedAt: od.approvedAt,
-        facultyApprovedBy: od.facultyApproverName,
-        hodApprovedBy: od.hodApproverName,
-        institutionName: settings.institutionName,
-      };
+      if (matchedDoc && matchedDoc.exists()) {
+        const od = { ...(matchedDoc.data() as Omit<OdRequest, 'id'>), id: matchedDoc.id };
+        const settings = await firebaseGetSystemSettings();
+        return {
+          valid: od.status === 'approved',
+          requestId: od.id,
+          approvalRef: od.approvalRef ?? od.id,
+          status: od.status,
+          odType: od.odType ?? 'event_participation',
+          ...(od.sportName ? { sportName: od.sportName } : {}),
+          ...(od.representationLevel ? { representationLevel: od.representationLevel } : {}),
+          studentMaskedName: maskStudentName(od.studentSnapshot.name),
+          studentFullName: od.studentSnapshot.name,
+          registerNumber: od.studentSnapshot.registerNumber,
+          departmentCode: od.studentSnapshot.departmentCode,
+          eventName: od.activityName ?? od.workTitle ?? od.eventName,
+          organizer:
+            od.odType === 'internal_department_work'
+              ? `Internal Work · ${od.assignedFacultyName ?? 'BCA Faculty'}`
+              : od.odType === 'sports'
+                ? `${od.sportName ?? 'Sports'} · ${od.organizerName ?? od.organizer}`
+                : od.organizer,
+          odStartDate: od.odStartDate,
+          odEndDate: od.odEndDate,
+          approvedAt: od.approvedAt,
+          facultyApprovedBy: od.facultyApproverName,
+          hodApprovedBy: od.hodApproverName,
+          institutionName: settings.institutionName,
+        };
+      }
+    } catch {
+      return null;
     }
   }
 
@@ -964,6 +1107,28 @@ export async function firebaseListNotifications(userId: string): Promise<AppNoti
   return snap.docs
     .map((d) => ({ ...(d.data() as Omit<AppNotification, 'id'>), id: d.id }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function firebaseSubscribeNotifications(
+  userId: string,
+  onData: (items: AppNotification[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients || !userId) return () => {};
+  const q = query(collection(clients.db, 'notifications'), where('userId', '==', userId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<AppNotification, 'id'>), id: d.id }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onData(items);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
 }
 
 export async function firebaseMarkNotificationRead(notificationId: string): Promise<void> {
@@ -981,6 +1146,14 @@ export async function firebaseListFaculty(departmentId?: string): Promise<UserPr
 
 export async function firebaseListStaff(departmentId?: string): Promise<UserProfile[]> {
   return fetchStaffDirectory(departmentId);
+}
+
+export function firebaseSubscribeStaff(
+  departmentId: string | undefined,
+  onData: (users: UserProfile[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return subscribeStaffDirectory(departmentId, onData, onError);
 }
 
 export async function firebaseGetSystemSettings(): Promise<SystemSettings> {

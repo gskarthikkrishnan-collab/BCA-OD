@@ -57,7 +57,7 @@ export function FloatingNavbar({
       }
       transition={SPRING_LIQUID}
       className={cn(
-        'liquid-glass-bar inline-flex max-w-full items-center gap-1 rounded-full p-1.5',
+        'liquid-glass-bar inline-flex w-full md:w-auto max-w-full items-center gap-0.5 sm:gap-1 rounded-full p-1.5',
         dimmed && 'pointer-events-none',
         className,
       )}
@@ -76,8 +76,10 @@ export function FloatingNavbar({
             aria-label={item.label}
             title={item.label}
             className={cn(
-              'relative flex h-10 items-center justify-center rounded-full text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/30',
-              compactMobile ? 'w-[54px] md:w-auto md:px-3.5' : 'px-3.5',
+              'relative flex items-center justify-center rounded-full font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/30',
+              compactMobile
+                ? 'h-11 min-w-[46px] flex-1 px-1.5 text-[10px] sm:min-w-[52px] md:h-10 md:flex-none md:min-w-0 md:px-3.5 md:text-xs'
+                : 'h-10 px-3.5 text-xs',
             )}
           >
             {isActive && (
@@ -105,7 +107,8 @@ export function FloatingNavbar({
               animate={isActive && !reducedMotion ? { scale: [1, 1.1, 1] } : { scale: 1 }}
               transition={SPRING_LIQUID}
               className={cn(
-                'relative z-10 flex items-center gap-2 transition-colors duration-200',
+                'relative z-10 flex items-center transition-colors duration-200',
+                compactMobile ? 'flex-col gap-0.5 md:flex-row md:gap-2' : 'gap-2',
                 isActive
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -114,7 +117,8 @@ export function FloatingNavbar({
               <span className="relative inline-flex shrink-0">
                 <Icon
                   className={cn(
-                    'h-[19px] w-[19px] transition-all',
+                    'transition-all',
+                    compactMobile ? 'h-[17px] w-[17px] md:h-[19px] md:w-[19px]' : 'h-[19px] w-[19px]',
                     isActive ? 'stroke-[2.2]' : 'stroke-[1.75]',
                   )}
                 />
@@ -128,8 +132,8 @@ export function FloatingNavbar({
 
               <span
                 className={cn(
-                  'whitespace-nowrap font-medium',
-                  compactMobile ? 'hidden md:inline' : 'inline',
+                  'whitespace-nowrap leading-none font-medium',
+                  compactMobile ? 'text-[10px] md:text-xs md:leading-normal' : 'inline',
                 )}
               >
                 {item.label}

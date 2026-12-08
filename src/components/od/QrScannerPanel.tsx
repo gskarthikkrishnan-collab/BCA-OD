@@ -16,6 +16,8 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const lastScanAtRef = useRef(0);
+  const detectedLockRef = useRef(false);
 
   const [scanning, setScanning] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -42,15 +44,61 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
     };
   }, [stopCamera]);
 
+  const emitDetection = useCallback(
+    (rawText: string) => {
+      const cleaned = rawText.trim();
+      if (!cleaned || detectedLockRef.current) return;
+      detectedLockRef.current = true;
+      stopCamera();
+      onDetected(cleaned);
+    },
+    [onDetected, stopCamera],
+  );
+
   const scanFrame = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas || !streamRef.current) return;
+    if (!video || !canvas || !streamRef.current || detectedLockRef.current) return;
 
-    if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-      const targetWidth = Math.min(video.videoWidth, 720);
+    const now = performance.now();
+    if (
+      now - lastScanAtRef.current >= 100 &&
+      video.readyState >= video.HAVE_CURRENT_DATA &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0
+    ) {
+      lastScanAtRef.current = now;
+
+      const BarcodeDetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+            detect: (source: CanvasImageSource) => Promise<Array<{ rawValue?: string }>>;
+          };
+        }
+      ).BarcodeDetector;
+
+      if (BarcodeDetectorCtor) {
+        try {
+          const detector = new BarcodeDetectorCtor({ formats: ['qr_code'] });
+          void detector
+            .detect(video)
+            .then((codes) => {
+              const hit = codes.find((c) => typeof c.rawValue === 'string' && c.rawValue.trim());
+              if (hit?.rawValue) {
+                emitDetection(hit.rawValue);
+              }
+            })
+            .catch(() => {
+              // Fallback handled on canvas below
+            });
+        } catch {
+          // Ignore unsupported format errors
+        }
+      }
+
+      const targetWidth = Math.min(video.videoWidth, 960);
       const scale = targetWidth / video.videoWidth;
-      const targetHeight = Math.round(video.videoHeight * scale);
+      const targetHeight = Math.max(1, Math.round(video.videoHeight * scale));
 
       canvas.width = targetWidth;
       canvas.height = targetHeight;
@@ -60,22 +108,22 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
         ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
         const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight);
         const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'dontInvert',
+          inversionAttempts: 'attemptBoth',
         });
         if (code && code.data.trim()) {
-          stopCamera();
-          onDetected(code.data.trim());
+          emitDetection(code.data);
           return;
         }
       }
     }
 
     rafRef.current = requestAnimationFrame(scanFrame);
-  }, [onDetected, stopCamera]);
+  }, [emitDetection]);
 
   const startCamera = useCallback(
     async (mode: 'environment' | 'user' = facingMode) => {
       setCameraError(null);
+      detectedLockRef.current = false;
       stopCamera();
 
       if (
@@ -90,26 +138,37 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: mode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: mode },
+            audio: false,
+          });
+        }
         streamRef.current = stream;
         if (videoRef.current) {
+          videoRef.current.setAttribute('playsinline', 'true');
+          videoRef.current.muted = true;
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
         setScanning(true);
+        lastScanAtRef.current = 0;
         rafRef.current = requestAnimationFrame(scanFrame);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Camera permission denied.';
         setCameraError(
           msg.toLowerCase().includes('denied') || msg.toLowerCase().includes('notallowed')
-            ? 'Camera access was denied. Enable camera permissions or upload a QR image.'
+            ? 'Camera access was denied. Enable camera permissions in your browser settings or upload a QR image.'
             : `Unable to start camera (${msg}). You can upload a QR image or enter the reference ID manually.`,
         );
         stopCamera();
@@ -166,7 +225,7 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
 
   return (
     <div className={cn('space-y-3', className)}>
-      <div className="relative overflow-hidden rounded-[22px] border border-[var(--border-hairline)] bg-[#0C0C0C] aspect-[4/3] sm:aspect-[16/10] flex items-center justify-center">
+      <div className="relative overflow-hidden rounded-[22px] border border-[var(--border-hairline)] bg-[#0C0C0C] aspect-square max-h-[340px] w-full sm:aspect-[16/10] sm:max-h-none flex items-center justify-center">
         <video
           ref={videoRef}
           playsInline
@@ -181,13 +240,13 @@ export function QrScannerPanel({ onDetected, className }: QrScannerPanelProps) {
 
         {scanning ? (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="relative h-48 w-48 sm:h-56 sm:w-56 rounded-2xl border border-white/25 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
+            <div className="relative h-44 w-44 sm:h-56 sm:w-56 rounded-2xl border border-white/25 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
               <span className="absolute -left-0.5 -top-0.5 h-5 w-5 rounded-tl-lg border-l-2 border-t-2 border-emerald-400" />
               <span className="absolute -right-0.5 -top-0.5 h-5 w-5 rounded-tr-lg border-r-2 border-t-2 border-emerald-400" />
               <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl-lg border-b-2 border-l-2 border-emerald-400" />
               <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-br-lg border-b-2 border-r-2 border-emerald-400" />
               <motion.div
-                animate={{ y: [12, 176, 12] }}
+                animate={{ y: [12, 160, 12] }}
                 transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
                 className="mx-3 h-0.5 rounded-full bg-gradient-to-r from-transparent via-emerald-400 to-transparent"
               />

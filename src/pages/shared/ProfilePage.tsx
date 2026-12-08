@@ -64,27 +64,27 @@ export function ProfilePage() {
 
         <div className="mt-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-4 text-xs space-y-2.5">
           <div className="flex justify-between gap-4">
-            <span className="text-[var(--text-secondary)]">Register / Staff ID</span>
-            <span className="font-mono font-medium text-[var(--text-primary)]">
+            <span className="shrink-0 text-[var(--text-secondary)]">Register / Staff ID</span>
+            <span className="min-w-0 break-words font-mono font-medium text-[var(--text-primary)]">
               {user.registerNumber ?? '—'}
             </span>
           </div>
           <div className="flex justify-between gap-4">
-            <span className="text-[var(--text-secondary)]">Department</span>
-            <span className="text-right font-medium text-[var(--text-primary)]">
+            <span className="shrink-0 text-[var(--text-secondary)]">Department</span>
+            <span className="min-w-0 break-words text-right font-medium text-[var(--text-primary)]">
               {user.departmentName ?? user.departmentCode ?? user.departmentId}
             </span>
           </div>
           {user.role === 'student' && (
             <div className="flex justify-between gap-4">
-              <span className="text-[var(--text-secondary)]">Year &amp; Section</span>
-              <span className="font-medium text-[var(--text-primary)]">
+              <span className="shrink-0 text-[var(--text-secondary)]">Year &amp; Section</span>
+              <span className="text-right font-medium text-[var(--text-primary)]">
                 Year {user.year ?? 1} · Section {user.section ?? 'A'}
               </span>
             </div>
           )}
           <div className="flex justify-between gap-4">
-            <span className="text-[var(--text-secondary)]">Account Status</span>
+            <span className="shrink-0 text-[var(--text-secondary)]">Account Status</span>
             <span className="font-medium text-[var(--status-approved)]">
               {user.isActive ? 'Active' : 'Inactive'}
             </span>
@@ -105,14 +105,14 @@ export function ProfilePage() {
           </div>
         </div>
 
-        <div className="inline-flex self-start rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-1 sm:self-auto">
+        <div className="grid w-full grid-cols-3 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-1 sm:inline-flex sm:w-auto">
           {(['light', 'dark', 'system'] as ThemeMode[]).map((option) => (
             <button
               key={option}
               type="button"
               onClick={() => setMode(option)}
               className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors cursor-pointer',
+                'rounded-full px-3 py-1.5 sm:py-1 text-xs font-medium capitalize transition-colors cursor-pointer text-center',
                 mode === option
                   ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',

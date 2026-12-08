@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Award, Bell, Building2, Plus, ArrowRight, FileCheck2, Clock, Sparkles, Trophy } from 'lucide-react';
+import { Award, Bell, Building2, Plus, ArrowRight, FileCheck2, FileSpreadsheet, Clock, Sparkles, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests } from '@/hooks/useOdRequests';
@@ -88,7 +88,7 @@ export function StudentDashboardPage() {
   };
 
   return (
-    <PageTransition className="space-y-6">
+    <PageTransition className="space-y-4 sm:space-y-6">
       {/* Top Personalized Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -168,13 +168,21 @@ export function StudentDashboardPage() {
                 <span>All Requests</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </AnimatedButton>
+              <AnimatedButton
+                variant="secondary"
+                onClick={() => navigate('/reports')}
+                className="w-full sm:w-auto"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>My Reports</span>
+              </AnimatedButton>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="text-[11px] text-[var(--text-tertiary)]">Quick start:</span>
               <button
                 type="button"
                 onClick={() => openWizardForType('event_participation')}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
               >
                 <Award className="h-3 w-3" />
                 <span>Event OD</span>
@@ -182,7 +190,7 @@ export function StudentDashboardPage() {
               <button
                 type="button"
                 onClick={() => openWizardForType('internal_department_work')}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/70 px-2.5 py-1 text-[11px] font-medium text-[var(--status-pending)] hover:bg-[var(--status-pending-bg)] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/70 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-medium text-[var(--status-pending)] hover:bg-[var(--status-pending-bg)] cursor-pointer transition-colors"
               >
                 <Building2 className="h-3 w-3" />
                 <span>Internal Work</span>
@@ -190,7 +198,7 @@ export function StudentDashboardPage() {
               <button
                 type="button"
                 onClick={() => openWizardForType('sports')}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/70 px-2.5 py-1 text-[11px] font-medium text-[var(--status-approved)] hover:bg-[var(--status-approved-bg)] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/70 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-medium text-[var(--status-approved)] hover:bg-[var(--status-approved-bg)] cursor-pointer transition-colors"
               >
                 <Trophy className="h-3 w-3" />
                 <span>Sports OD</span>
@@ -263,6 +271,7 @@ export function StudentDashboardPage() {
                 <RequestCard
                   request={req}
                   onTrack={(r) => navigate(`/student/requests/${r.id}`)}
+                  onSubmitCertificate={(r) => navigate(`/student/requests/${r.id}#completion`)}
                 />
               </motion.div>
             ))}
@@ -311,6 +320,7 @@ export function StudentDashboardPage() {
                 <RequestCard
                   request={req}
                   onTrack={(r) => navigate(`/student/requests/${r.id}`)}
+                  onSubmitCertificate={(r) => navigate(`/student/requests/${r.id}#completion`)}
                   onDownload={handleDownload}
                 />
               </motion.div>

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -31,7 +31,14 @@ import {
   isInternalDepartmentWork,
   isSportsOd,
 } from '@/lib/validation';
-import { calculateOdDays, cn, durationLabel, formatDateRange, formatDateTime } from '@/lib/utils';
+import {
+  calculateOdDays,
+  cn,
+  downloadAttachmentFile,
+  durationLabel,
+  formatDateRange,
+  formatDateTime,
+} from '@/lib/utils';
 import { PageTransition } from '@/components/layout/PageTransition';
 import { SurfaceGlowCard } from '@/components/ui/SurfaceGlowCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -54,9 +61,18 @@ const SPORTS_COMPLETION_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: s
   { id: 'evidence', label: 'Attendance Proof' },
 ];
 
+const EVENT_COMPLETION_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: string }[] = [
+  { id: 'certificate', label: 'Participation Cert' },
+  { id: 'achievement', label: 'Winner / Merit' },
+  { id: 'evidence', label: 'Attendance Proof' },
+  { id: 'other', label: 'Other Proof' },
+];
+
 export function OdTrackingPage() {
   const { id } = useParams<{ id: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
+  const completionSectionRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { showToast, updateToast } = useToast();
   const { data: request, isLoading } = useOdRequestDetail(id);
@@ -79,6 +95,12 @@ export function OdTrackingPage() {
   const [completionNotes, setCompletionNotes] = useState('');
   const [completionFiles, setCompletionFiles] = useState<AttachmentRecord[]>([]);
   const [coordinatorReviewNote, setCoordinatorReviewNote] = useState('');
+
+  useEffect(() => {
+    if (location.hash === '#completion' && completionSectionRef.current && !isLoading) {
+      completionSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash, isLoading, request?.id]);
 
   if (isLoading) return <DashboardSkeleton />;
 
@@ -293,8 +315,10 @@ export function OdTrackingPage() {
     }
   };
 
-  const showSportsCompletionPanel =
-    isSports && isApproved && Boolean(request.completionVerificationRequired);
+  const showCompletionPanel =
+    !isInternal &&
+    isApproved &&
+    (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false);
   const canStudentSubmitCompletion =
     user?.uid === request.studentId && request.completionStatus !== 'verified';
   const canStaffVerifyCompletion =
@@ -307,7 +331,7 @@ export function OdTrackingPage() {
       <button
         type="button"
         onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+        className="inline-flex min-h-[36px] items-center gap-1.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         <span>Back</span>
@@ -316,10 +340,10 @@ export function OdTrackingPage() {
       {/* Main Status Card */}
       <SurfaceGlowCard
         tone={isApproved ? 'approved' : isRejected ? 'rejected' : 'pending'}
-        className="p-5 sm:p-6"
+        className="p-4 sm:p-6"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {isInternal && (
                 <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-pending)]">
@@ -356,14 +380,14 @@ export function OdTrackingPage() {
         </div>
 
         {/* Key Metadata Inset */}
-        <div className="mt-5 grid gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <div>
+        <div className="mt-5 grid gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5 sm:p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <div className="min-w-0">
             <span className="text-[var(--text-secondary)]">Student</span>
-            <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+            <p className="mt-0.5 break-words font-medium text-[var(--text-primary)]">
               {request.studentSnapshot.name} ({request.studentSnapshot.registerNumber})
             </p>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[var(--text-secondary)]">
               {isInternal
                 ? 'Assigned Faculty & Location'
@@ -371,7 +395,7 @@ export function OdTrackingPage() {
                   ? 'Coordinator & Venue'
                   : 'Organizer & Venue'}
             </span>
-            <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+            <p className="mt-0.5 break-words font-medium text-[var(--text-primary)]">
               {isInternal
                 ? `${request.assignedFacultyName ?? 'BCA Faculty'} · ${request.workLocation ?? request.venue}`
                 : isSports
@@ -379,18 +403,18 @@ export function OdTrackingPage() {
                   : `${request.organizer} · ${request.venue}`}
             </p>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[var(--text-secondary)]">Requested OD Dates</span>
-            <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+            <p className="mt-0.5 break-words font-medium text-[var(--text-primary)]">
               {formatDateRange(request.odStartDate, request.odEndDate)} ({days}{' '}
               {days === 1 ? 'day' : 'days'})
             </p>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[var(--text-secondary)]">
               {isSports && request.representationLevel ? 'Level & Duration' : 'Duration & Schedule'}
             </span>
-            <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+            <p className="mt-0.5 break-words font-medium text-[var(--text-primary)]">
               {isSports && request.representationLevel
                 ? `${request.representationLevel} · ${durationLabel(request.durationType)}`
                 : `${durationLabel(request.durationType)} · ${request.startTime}–${request.endTime}`}
@@ -434,7 +458,7 @@ export function OdTrackingPage() {
 
         {request.status === 'draft' && user?.uid === request.studentId && (
           <div className="mt-5">
-            <AnimatedButton variant="primary" onClick={handleSubmitDraft}>
+            <AnimatedButton variant="primary" onClick={handleSubmitDraft} className="w-full sm:w-auto">
               <Send className="h-4 w-4" />
               <span>Submit Draft for Review</span>
             </AnimatedButton>
@@ -442,233 +466,283 @@ export function OdTrackingPage() {
         )}
       </SurfaceGlowCard>
 
-      {/* Post-Activity Sports Completion Verification Interface (Separated cleanly from OD Approval) */}
-      {showSportsCompletionPanel && (
-        <SurfaceGlowCard
-          tone={request.completionStatus === 'verified' ? 'approved' : 'pending'}
-          className="p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                {request.completionStatus === 'verified' ? (
-                  <CheckCircle2 className="h-4 w-4 text-[var(--status-approved)]" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4 text-[var(--status-pending)]" />
-                )}
-                <span>Post-Activity Completion Verification</span>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {request.completionStatus === 'verified'
-                  ? `Verified by ${request.completionVerifiedByName ?? 'Sports Coordinator'}${
-                      request.sportsResult ? ` · Result: ${request.sportsResult}` : ''
-                    }`
-                  : request.completionStatus === 'submitted'
-                    ? 'Evidence submitted and awaiting Sports Coordinator / Faculty confirmation.'
-                    : 'Upload tournament participation proof or submit attendance verification details.'}
-              </p>
-            </div>
-            <span
-              className={cn(
-                'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
-                request.completionStatus === 'verified'
-                  ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
-                  : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
-              )}
-            >
-              {request.completionStatus === 'verified'
-                ? 'Participation Verified'
-                : request.completionStatus === 'submitted'
-                  ? 'Awaiting Coordinator Verification'
-                  : 'Pending Completion'}
-            </span>
-          </div>
-
-          {request.completionAttachments && request.completionAttachments.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-[var(--text-secondary)]">
-                Submitted Completion Documents
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {request.completionAttachments.map((att) =>
-                  att.downloadUrl ? (
-                    <a
-                      key={att.id}
-                      href={att.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                      <span>{att.name}</span>
-                    </a>
+      {/* Post-Event / Post-Activity Participation Certificate & Completion Panel */}
+      {showCompletionPanel && (
+        <div id="completion" ref={completionSectionRef}>
+          <SurfaceGlowCard
+            tone={request.completionStatus === 'verified' ? 'approved' : 'pending'}
+            className="p-4 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                  {request.completionStatus === 'verified' ? (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--status-approved)]" />
                   ) : (
-                    <span
-                      key={att.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                      {att.name}
-                    </span>
-                  ),
-                )}
+                    <ShieldCheck className="h-4 w-4 text-[var(--status-pending)]" />
+                  )}
+                  <span>
+                    {isSports
+                      ? 'Post-Activity Completion Verification'
+                      : 'Participation Certificate & Completion Proof'}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {request.completionStatus === 'verified'
+                    ? `Verified by ${request.completionVerifiedByName ?? (isSports ? 'Sports Coordinator' : 'Faculty / HOD')}${
+                        request.sportsResult ? ` · Result: ${request.sportsResult}` : ''
+                      }`
+                    : request.completionStatus === 'submitted'
+                      ? isSports
+                        ? 'Evidence submitted and awaiting Sports Coordinator / Faculty confirmation.'
+                        : 'Participation certificate uploaded and downloadable by Faculty / HOD.'
+                      : isSports
+                        ? 'Upload tournament participation proof or submit attendance verification details.'
+                        : 'After attending the event, upload your participation certificate or completion proof here.'}
+                </p>
               </div>
+              <span
+                className={cn(
+                  'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                  request.completionStatus === 'verified'
+                    ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
+                    : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
+                )}
+              >
+                {request.completionStatus === 'verified'
+                  ? isSports
+                    ? 'Participation Verified'
+                    : 'Certificate Verified'
+                  : request.completionStatus === 'submitted'
+                    ? isSports
+                      ? 'Awaiting Coordinator Verification'
+                      : 'Certificate Submitted'
+                    : isSports
+                      ? 'Pending Completion'
+                      : 'Certificate Pending'}
+              </span>
             </div>
-          )}
 
-          {request.completionNotes && (
-            <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)]">
-              <strong className="text-[var(--text-primary)]">Student Note: </strong>
-              {request.completionNotes}
-            </p>
-          )}
-
-          {request.completionReviewNotes && request.completionStatus !== 'verified' && (
-            <p className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] p-3 text-xs text-[var(--status-rejected)]">
-              <strong>Coordinator Review Note: </strong>
-              {request.completionReviewNotes}
-            </p>
-          )}
-
-          {canStudentSubmitCompletion && (
-            <div className="space-y-4 border-t border-[var(--border-hairline)] pt-4">
-              {request.certificateAvailability === 'not_sure' && (
+            {request.completionAttachments && request.completionAttachments.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[var(--text-secondary)]">
+                  {isSports ? 'Submitted Completion Documents' : 'Submitted Participation Certificates'}
+                </p>
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-[var(--text-primary)]">
-                    Did the organizer provide a participation certificate?
-                  </p>
-                  <div className="grid max-w-xs grid-cols-2 gap-2">
-                    {(['yes', 'no'] as const).map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setCertAvailabilityChoice(opt)}
-                        className={cn(
-                          'rounded-xl border py-2 text-xs font-medium cursor-pointer',
-                          effectiveCertAvail === opt
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
-                        )}
-                      >
-                        {opt === 'yes' ? 'Yes, Issued' : 'No Certificate'}
-                      </button>
-                    ))}
+                  {request.completionAttachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--status-approved)]" />
+                        <span className="truncate font-medium text-[var(--text-primary)]">
+                          {att.name}
+                        </span>
+                      </div>
+                      {att.downloadUrl && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void downloadAttachmentFile(att)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>Download</span>
+                          </button>
+                          <a
+                            href={att.downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>Open</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {request.completionNotes && (
+              <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)]">
+                <strong className="text-[var(--text-primary)]">Student Note: </strong>
+                {request.completionNotes}
+              </p>
+            )}
+
+            {request.completionReviewNotes && request.completionStatus !== 'verified' && (
+              <p className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] p-3 text-xs text-[var(--status-rejected)]">
+                <strong>Reviewer Note: </strong>
+                {request.completionReviewNotes}
+              </p>
+            )}
+
+            {canStudentSubmitCompletion && (
+              <div className="space-y-4 border-t border-[var(--border-hairline)] pt-4">
+                {isSports && request.certificateAvailability === 'not_sure' && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[var(--text-primary)]">
+                      Did the organizer provide a participation certificate?
+                    </p>
+                    <div className="grid max-w-xs grid-cols-2 gap-2">
+                      {(['yes', 'no'] as const).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setCertAvailabilityChoice(opt)}
+                          className={cn(
+                            'rounded-xl border py-2 text-xs font-medium cursor-pointer',
+                            effectiveCertAvail === opt
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                          )}
+                        >
+                          {opt === 'yes' ? 'Yes, Issued' : 'No Certificate'}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={effectiveCertAvail ?? 'default'}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-3"
-                >
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {effectiveCertAvail === 'yes'
-                      ? 'Upload your official participation certificate (and optional achievement certificate).'
-                      : 'Upload alternative attendance proof or provide coordinator verification notes below.'}
-                  </p>
-                  <FileUpload
-                    studentId={user?.uid ?? 'student'}
-                    draftRequestId={`${request.id}_completion`}
-                    attachments={completionFiles}
-                    onChange={setCompletionFiles}
-                    maxSizeMb={settings?.maxUploadSizeMb ?? 5}
-                    categories={SPORTS_COMPLETION_DOC_CATEGORIES}
-                  />
-                </motion.div>
-              </AnimatePresence>
-
-              {/* Optional Result & Achievement Selection */}
-              <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
-                <p className="text-xs font-medium text-[var(--text-primary)]">
-                  Result Information <span className="text-[var(--text-tertiary)]">(Optional)</span>
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {SPORTS_RESULTS.map((resOpt) => {
-                    const active = sportsResultChoice === resOpt;
-                    return (
-                      <button
-                        key={resOpt}
-                        type="button"
-                        onClick={() =>
-                          setSportsResultChoice(active ? undefined : resOpt)
-                        }
-                        className={cn(
-                          'rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer transition-colors',
-                          active
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                        )}
-                      >
-                        {resOpt}
-                      </button>
-                    );
-                  })}
-                </div>
-                {sportsResultChoice === 'Other result' && (
-                  <FormInput
-                    label="Result Detail"
-                    placeholder="e.g. Quarter-finalist / Best Bowler"
-                    value={sportsResultDetail}
-                    onChange={(e) => setSportsResultDetail(e.target.value)}
-                  />
                 )}
-                <p className="text-[11px] text-[var(--text-tertiary)]">
-                  Winning or an achievement certificate is not required to validate participation.
-                </p>
-              </div>
 
-              <FormInput
-                label="Completion / Attendance Note"
-                hint={effectiveCertAvail === 'no' ? 'Required if no file uploaded' : 'Optional'}
-                placeholder="Match attendance details, coordinator presence, or remarks..."
-                value={completionNotes}
-                onChange={(e) => setCompletionNotes(e.target.value)}
-              />
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={effectiveCertAvail ?? 'default'}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="space-y-3"
+                  >
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {!isSports || effectiveCertAvail === 'yes'
+                        ? 'Upload your official participation certificate (and optional achievement or attendance proof).'
+                        : 'Upload alternative attendance proof or provide coordinator verification notes below.'}
+                    </p>
+                    <FileUpload
+                      studentId={user?.uid ?? 'student'}
+                      draftRequestId={`${request.id}_completion`}
+                      attachments={completionFiles}
+                      onChange={setCompletionFiles}
+                      maxSizeMb={settings?.maxUploadSizeMb ?? 5}
+                      categories={
+                        isSports
+                          ? SPORTS_COMPLETION_DOC_CATEGORIES
+                          : EVENT_COMPLETION_DOC_CATEGORIES
+                      }
+                    />
+                  </motion.div>
+                </AnimatePresence>
 
-              <div className="sm:w-64">
-                <MorphingButton
-                  status={completionStatusBtn}
-                  idleLabel="Submit Completion Evidence"
-                  loadingLabel="Submitting..."
-                  successLabel="Evidence Submitted"
-                  onClick={handleSubmitCompletion}
+                {/* Optional Result & Achievement Selection for Sports OD */}
+                {isSports && (
+                  <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
+                    <p className="text-xs font-medium text-[var(--text-primary)]">
+                      Result Information <span className="text-[var(--text-tertiary)]">(Optional)</span>
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPORTS_RESULTS.map((resOpt) => {
+                        const active = sportsResultChoice === resOpt;
+                        return (
+                          <button
+                            key={resOpt}
+                            type="button"
+                            onClick={() =>
+                              setSportsResultChoice(active ? undefined : resOpt)
+                            }
+                            className={cn(
+                              'min-h-[34px] rounded-full border px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors',
+                              active
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                            )}
+                          >
+                            {resOpt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {sportsResultChoice === 'Other result' && (
+                      <FormInput
+                        label="Result Detail"
+                        placeholder="e.g. Quarter-finalist / Best Bowler"
+                        value={sportsResultDetail}
+                        onChange={(e) => setSportsResultDetail(e.target.value)}
+                      />
+                    )}
+                    <p className="text-[11px] text-[var(--text-tertiary)]">
+                      Winning or an achievement certificate is not required to validate participation.
+                    </p>
+                  </div>
+                )}
+
+                <FormInput
+                  label={isSports ? 'Completion / Attendance Note' : 'Participation Remarks'}
+                  hint={
+                    isSports && effectiveCertAvail === 'no'
+                      ? 'Required if no file uploaded'
+                      : 'Optional'
+                  }
+                  placeholder={
+                    isSports
+                      ? 'Match attendance details, coordinator presence, or remarks...'
+                      : 'Event takeaways, team position, or coordinator notes...'
+                  }
+                  value={completionNotes}
+                  onChange={(e) => setCompletionNotes(e.target.value)}
                 />
-              </div>
-            </div>
-          )}
 
-          {canStaffVerifyCompletion && (
-            <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
-              <FormInput
-                label="Coordinator Verification Note"
-                hint="Required if requesting an update"
-                placeholder="Confirm attendance / certificate authenticity..."
-                value={coordinatorReviewNote}
-                onChange={(e) => setCoordinatorReviewNote(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-2">
-                <AnimatedButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleVerifyCompletion('verify')}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Verify Participation</span>
-                </AnimatedButton>
-                <AnimatedButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void handleVerifyCompletion('request_update')}
-                >
-                  <span>Request Updated Proof</span>
-                </AnimatedButton>
+                <div className="sm:w-72">
+                  <MorphingButton
+                    status={completionStatusBtn}
+                    idleLabel={
+                      isSports
+                        ? 'Submit Completion Evidence'
+                        : 'Submit Participation Certificate'
+                    }
+                    loadingLabel="Submitting..."
+                    successLabel="Certificate Submitted"
+                    onClick={handleSubmitCompletion}
+                  />
+                </div>
               </div>
-            </div>
-          )}
-        </SurfaceGlowCard>
+            )}
+
+            {canStaffVerifyCompletion && (
+              <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
+                <FormInput
+                  label="Staff / Coordinator Verification Note"
+                  hint="Required if requesting an update"
+                  placeholder="Confirm certificate authenticity or attendance..."
+                  value={coordinatorReviewNote}
+                  onChange={(e) => setCoordinatorReviewNote(e.target.value)}
+                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <AnimatedButton
+                    variant="primary"
+                    size="sm"
+                    className="w-full sm:w-auto h-10 sm:h-8"
+                    onClick={() => void handleVerifyCompletion('verify')}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>
+                      {isSports ? 'Verify Participation' : 'Verify Certificate'}
+                    </span>
+                  </AnimatedButton>
+                  <AnimatedButton
+                    variant="secondary"
+                    size="sm"
+                    className="w-full sm:w-auto h-10 sm:h-8"
+                    onClick={() => void handleVerifyCompletion('request_update')}
+                  >
+                    <span>Request Updated Proof</span>
+                  </AnimatedButton>
+                </div>
+              </div>
+            )}
+          </SurfaceGlowCard>
+        </div>
       )}
 
       {/* Two Column Details + Timeline */}
@@ -776,14 +850,23 @@ export function OdTrackingPage() {
                         </span>
                       </div>
                       {att.downloadUrl ? (
-                        <a
-                          href={att.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-primary)] hover:underline"
-                        >
-                          <Download className="h-3 w-3" /> Open
-                        </a>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void downloadAttachmentFile(att)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                          >
+                            <Download className="h-3 w-3" /> Download
+                          </button>
+                          <a
+                            href={att.downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                          >
+                            <ExternalLink className="h-3 w-3" /> Open
+                          </a>
+                        </div>
                       ) : (
                         <span className="text-[11px] capitalize text-[var(--text-tertiary)]">
                           {att.type}
@@ -809,12 +892,15 @@ export function OdTrackingPage() {
               </h3>
               <div className="space-y-2">
                 {history.map((h) => (
-                  <div key={h.id} className="flex items-center justify-between text-[11px]">
+                  <div
+                    key={h.id}
+                    className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between text-[11px]"
+                  >
                     <span className="text-[var(--text-secondary)]">
                       <strong className="text-[var(--text-primary)]">{h.reviewerName}</strong> ·{' '}
                       {h.action.replace('_', ' ')}
                     </span>
-                    <span className="text-[var(--text-tertiary)]">
+                    <span className="text-[var(--text-tertiary)] shrink-0">
                       {formatDateTime(h.timestamp)}
                     </span>
                   </div>

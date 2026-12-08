@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnimatePresence, MotionConfig } from 'motion/react';
@@ -17,6 +18,12 @@ import { FacultyDashboardPage } from '@/pages/faculty/FacultyDashboardPage';
 import { HodDashboardPage } from '@/pages/hod/HodDashboardPage';
 import { ProfilePage } from '@/pages/shared/ProfilePage';
 import { VerifyOdPage } from '@/pages/shared/VerifyOdPage';
+import { NotFoundPage } from '@/pages/shared/NotFoundPage';
+import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
+
+const ReportsPage = lazy(() =>
+  import('@/pages/shared/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,7 +36,13 @@ const queryClient = new QueryClient({
 
 function RootRedirect() {
   const { user, loading } = useAuth();
-  if (loading) return null;
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8">
+        <DashboardSkeleton />
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace />;
   return <Navigate to={getHomePathForRole(user.role)} replace />;
 }
@@ -98,10 +111,18 @@ export function App() {
                         <Route path="/profile" element={<ProfilePage />} />
                         <Route path="/notifications" element={<NotificationsPage />} />
                         <Route path="/requests/:id" element={<OdTrackingPage />} />
+                        <Route
+                          path="/reports"
+                          element={
+                            <Suspense fallback={<DashboardSkeleton />}>
+                              <ReportsPage />
+                            </Suspense>
+                          }
+                        />
                       </Route>
                     </Route>
 
-                    <Route path="*" element={<Navigate to="/" replace />} />
+                    <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </AnimatePresence>
               </BrowserRouter>

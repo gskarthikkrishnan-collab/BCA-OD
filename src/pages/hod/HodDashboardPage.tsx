@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Check, QrCode, Search, ShieldCheck, X } from 'lucide-react';
+import { Check, FileSpreadsheet, QrCode, Search, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests, useReviewOdMutation } from '@/hooks/useOdRequests';
@@ -128,15 +128,26 @@ export function HodDashboardPage() {
           </p>
         </div>
 
-        <AnimatedButton
-          variant="secondary"
-          size="sm"
-          onClick={() => navigate('/scan')}
-          className="w-full sm:w-auto self-start"
-        >
-          <QrCode className="h-3.5 w-3.5" />
-          <span>Scan OD QR Pass</span>
-        </AnimatedButton>
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+          <AnimatedButton
+            variant="secondary"
+            size="sm"
+            onClick={() => navigate('/scan')}
+            className="flex-1 sm:flex-none"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>Scan QR</span>
+          </AnimatedButton>
+          <AnimatedButton
+            variant="primary"
+            size="sm"
+            onClick={() => navigate('/reports')}
+            className="flex-1 sm:flex-none"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>Department Reports</span>
+          </AnimatedButton>
+        </div>
       </div>
 
       {/* Department Compact Summary */}
@@ -163,7 +174,7 @@ export function HodDashboardPage() {
 
       {/* Tabs + Search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex max-w-full overflow-x-auto no-scrollbar rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 self-start">
+        <div className="grid w-full grid-cols-3 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
           {(
             [
               { id: 'pending_hod', label: `Pending (${pendingHod.length})` },
@@ -178,7 +189,7 @@ export function HodDashboardPage() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'relative shrink-0 rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-medium cursor-pointer',
+                  'relative shrink-0 rounded-full px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-medium cursor-pointer text-center',
                   active ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
                 )}
               >
@@ -202,7 +213,7 @@ export function HodDashboardPage() {
             placeholder="Filter student, reg no, event..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+            className="h-10 sm:h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-base sm:text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
       </div>
@@ -234,6 +245,7 @@ export function HodDashboardPage() {
                       <AnimatedButton
                         variant="danger"
                         size="sm"
+                        className="flex-1 h-9 sm:h-8 sm:flex-none"
                         onClick={() => setDialogTarget({ request: req, decision: 'reject' })}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -242,6 +254,7 @@ export function HodDashboardPage() {
                       <AnimatedButton
                         variant="primary"
                         size="sm"
+                        className="flex-1 h-9 sm:h-8 sm:flex-none"
                         onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
                       >
                         <Check className="h-3.5 w-3.5" />

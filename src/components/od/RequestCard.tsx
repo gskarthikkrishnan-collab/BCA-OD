@@ -9,6 +9,7 @@ import {
   FileText,
   MapPin,
   Trophy,
+  UploadCloud,
   UserCheck,
 } from 'lucide-react';
 import { SurfaceGlowCard, type GlowTone } from '@/components/ui/SurfaceGlowCard';
@@ -20,6 +21,7 @@ import { isInternalDepartmentWork, isSportsOd } from '@/lib/validation';
 import {
   calculateOdDays,
   cn,
+  downloadAttachmentFile,
   durationLabel,
   formatDateRange,
   formatDateShort,
@@ -32,6 +34,7 @@ interface RequestCardProps {
   showStudent?: boolean;
   onTrack?: (request: OdRequest) => void;
   onDownload?: (request: OdRequest) => void;
+  onSubmitCertificate?: (request: OdRequest) => void;
   footerActions?: ReactNode;
   defaultExpanded?: boolean;
 }
@@ -49,16 +52,16 @@ function toneForStatus(status: OdRequest['status']): GlowTone {
   return 'neutral';
 }
 
-function completionLabel(status?: CompletionStatus): string {
+function completionLabel(status?: CompletionStatus, isSports = false): string {
   switch (status) {
     case 'submitted':
-      return 'Evidence Submitted';
+      return isSports ? 'Evidence Submitted' : 'Certificate Submitted';
     case 'verified':
-      return 'Participation Verified';
+      return isSports ? 'Participation Verified' : 'Certificate Verified';
     case 'pending':
-      return 'Completion Pending';
+      return isSports ? 'Completion Pending' : 'Certificate Pending';
     default:
-      return 'Completion Pending';
+      return isSports ? 'Completion Pending' : 'Certificate Pending';
   }
 }
 
@@ -67,6 +70,7 @@ export function RequestCard({
   showStudent = false,
   onTrack,
   onDownload,
+  onSubmitCertificate,
   footerActions,
   defaultExpanded = false,
 }: RequestCardProps) {
@@ -93,11 +97,21 @@ export function RequestCard({
   const displayCoordinator = request.sportsCoordinatorName ?? 'Sports Coordinator';
   const displayLocation = isInternal ? (request.workLocation ?? request.venue) : request.venue;
 
+  const requiresPostEventCompletion =
+    !isInternal &&
+    (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false);
+
   const showCompletionPill =
-    isSports &&
+    requiresPostEventCompletion &&
     request.status === 'approved' &&
-    Boolean(request.completionVerificationRequired) &&
     request.completionStatus !== 'not_required';
+
+  const canPromptCertificateSubmit =
+    !showStudent &&
+    request.status === 'approved' &&
+    requiresPostEventCompletion &&
+    request.completionStatus !== 'verified' &&
+    Boolean(onSubmitCertificate || onTrack);
 
   return (
     <SurfaceGlowCard tone={toneForStatus(request.status)} className="p-4 sm:p-5">
@@ -135,7 +149,7 @@ export function RequestCard({
               </span>
             )}
           </div>
-          <h3 className="mt-1.5 truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+          <h3 className="mt-1.5 line-clamp-2 sm:truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
             {displayTitle}
           </h3>
           <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
@@ -149,7 +163,7 @@ export function RequestCard({
           </p>
         </div>
 
-        <div className="flex flex-col items-end gap-1">
+        <div className="flex shrink-0 flex-col items-end gap-1">
           <StatusBadge status={request.status} />
           {showCompletionPill && (
             <span
@@ -160,7 +174,7 @@ export function RequestCard({
                   : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
               )}
             >
-              {completionLabel(request.completionStatus)}
+              {completionLabel(request.completionStatus, isSports)}
             </span>
           )}
         </div>
@@ -294,11 +308,40 @@ export function RequestCard({
                       <p className="text-[11px] font-medium text-[var(--text-secondary)]">
                         Completion status:{' '}
                         <strong className="text-[var(--text-primary)]">
-                          {completionLabel(request.completionStatus)}
+                          {completionLabel(request.completionStatus, true)}
                         </strong>
                         {request.sportsResult ? ` · Result: ${request.sportsResult}` : ''}
                       </p>
                     )
+                  )}
+
+                  {request.completionAttachments && request.completionAttachments.length > 0 && (
+                    <div>
+                      <span className="text-[var(--text-secondary)]">
+                        Participation Certificates &amp; Completion Proof
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {request.completionAttachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/45 px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                          >
+                            <FileText className="h-3 w-3 shrink-0 text-[var(--status-approved)]" />
+                            <span className="max-w-[160px] truncate">{att.name}</span>
+                            {att.downloadUrl && (
+                              <button
+                                type="button"
+                                onClick={() => void downloadAttachmentFile(att)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:opacity-85 cursor-pointer"
+                              >
+                                <Download className="h-2.5 w-2.5" />
+                                <span>Download</span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </>
               ) : (
@@ -331,28 +374,54 @@ export function RequestCard({
                     <div>
                       <span className="text-[var(--text-secondary)]">Supporting Proofs</span>
                       <div className="mt-1.5 flex flex-wrap gap-2">
-                        {request.attachments.map((att) =>
-                          att.downloadUrl ? (
-                            <a
-                              key={att.id}
-                              href={att.downloadUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors"
-                            >
-                              <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
-                              <span>{att.name}</span>
-                            </a>
-                          ) : (
-                            <span
-                              key={att.id}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
-                            >
-                              <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
-                              {att.name}
-                            </span>
-                          ),
-                        )}
+                        {request.attachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                          >
+                            <FileText className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
+                            <span className="max-w-[160px] truncate">{att.name}</span>
+                            {att.downloadUrl && (
+                              <button
+                                type="button"
+                                onClick={() => void downloadAttachmentFile(att)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:opacity-85 cursor-pointer"
+                              >
+                                <Download className="h-2.5 w-2.5" />
+                                <span>Download</span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {request.completionAttachments && request.completionAttachments.length > 0 && (
+                    <div>
+                      <span className="text-[var(--text-secondary)]">
+                        Participation Certificates
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {request.completionAttachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/45 px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                          >
+                            <FileText className="h-3 w-3 shrink-0 text-[var(--status-approved)]" />
+                            <span className="max-w-[160px] truncate">{att.name}</span>
+                            {att.downloadUrl && (
+                              <button
+                                type="button"
+                                onClick={() => void downloadAttachmentFile(att)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:opacity-85 cursor-pointer"
+                              >
+                                <Download className="h-2.5 w-2.5" />
+                                <span>Download</span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -364,11 +433,11 @@ export function RequestCard({
       </AnimatePresence>
 
       {/* Card footer controls */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 pt-1">
+      <div className="mt-3.5 flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex min-h-[34px] items-center gap-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] cursor-pointer"
+          className="inline-flex min-h-[36px] items-center gap-1 self-start text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] cursor-pointer sm:self-auto"
         >
           <span>{expanded ? 'Hide details' : 'View details'}</span>
           <ChevronDown
@@ -376,15 +445,40 @@ export function RequestCard({
           />
         </button>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+          {canPromptCertificateSubmit && (
+            <AnimatedButton
+              variant="secondary"
+              size="sm"
+              className="flex-1 h-9 sm:h-8 sm:flex-none"
+              onClick={() => (onSubmitCertificate ?? onTrack)?.(request)}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>
+                {request.completionStatus === 'submitted'
+                  ? 'Update Certificate'
+                  : 'Submit Certificate'}
+              </span>
+            </AnimatedButton>
+          )}
           {onTrack && (
-            <AnimatedButton variant="secondary" size="sm" onClick={() => onTrack(request)}>
+            <AnimatedButton
+              variant="secondary"
+              size="sm"
+              className="flex-1 h-9 sm:h-8 sm:flex-none"
+              onClick={() => onTrack(request)}
+            >
               <span>Track</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </AnimatedButton>
           )}
           {request.status === 'approved' && onDownload && (
-            <AnimatedButton variant="primary" size="sm" onClick={() => onDownload(request)}>
+            <AnimatedButton
+              variant="primary"
+              size="sm"
+              className="flex-1 h-9 sm:h-8 sm:flex-none"
+              onClick={() => onDownload(request)}
+            >
               <Download className="h-3.5 w-3.5" />
               <span>Download OD</span>
             </AnimatedButton>

@@ -70,7 +70,7 @@ export function BottomSheet({
               filter: reducedMotion ? 'none' : 'blur(8px)',
             }}
             transition={SPRING_LIQUID}
-            className="relative z-10 flex w-full max-w-2xl max-h-[90dvh] flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-float)] md:rounded-[26px]"
+            className="relative z-10 flex w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-float)] md:rounded-[26px]"
           >
             {/* Unified non-scrolling top bar (prevents scrollbar corner notch & sticky seams) */}
             <div className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-card)]">
@@ -104,7 +104,7 @@ export function BottomSheet({
             {/* Dedicated scrollable body below header */}
             <div
               data-sheet-scroll
-              className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:p-6"
+              className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:p-6"
             >
               {children}
             </div>

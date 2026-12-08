@@ -120,7 +120,7 @@ export function MyRequestsPage() {
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex max-w-full overflow-x-auto no-scrollbar rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 self-start">
+        <div className="grid w-full grid-cols-4 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
           {FILTER_TABS.map((tab) => {
             const active = filter === tab.id;
             return (
@@ -129,7 +129,7 @@ export function MyRequestsPage() {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  'relative shrink-0 rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                  'relative shrink-0 rounded-full px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer text-center',
                   active
                     ? 'text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -148,15 +148,15 @@ export function MyRequestsPage() {
           })}
         </div>
 
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="relative flex-1 min-w-0 sm:w-56">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center min-w-0">
+          <div className="relative col-span-2 min-w-0 sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
             <input
               type="search"
               placeholder="Search event or ref..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
+              className="h-10 sm:h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
             />
           </div>
 
@@ -164,7 +164,7 @@ export function MyRequestsPage() {
             aria-label="Filter by OD category"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
-            className="h-9 shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+            className="h-10 sm:h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base sm:text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
           >
             {TYPE_FILTERS.map((tf) => (
               <option key={tf.id} value={tf.id}>
@@ -177,7 +177,7 @@ export function MyRequestsPage() {
             aria-label="Sort requests"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="h-9 shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+            className="h-10 sm:h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base sm:text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
           >
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
@@ -206,6 +206,7 @@ export function MyRequestsPage() {
               <RequestCard
                 request={req}
                 onTrack={(r) => navigate(`/student/requests/${r.id}`)}
+                onSubmitCertificate={(r) => navigate(`/student/requests/${r.id}#completion`)}
                 onDownload={handleDownload}
               />
             </motion.div>

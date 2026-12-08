@@ -83,7 +83,7 @@ export function QuickOdLauncher({
           />
 
           {/* Centered cleanly above floating dock on mobile, top-center on desktop */}
-          <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.15rem)] inset-x-3.5 z-40 flex justify-center md:inset-x-auto md:bottom-auto md:top-[4.65rem] md:left-1/2 md:-translate-x-1/2">
+          <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.25rem)] inset-x-3 z-40 flex justify-center md:inset-x-auto md:bottom-auto md:top-[4.65rem] md:left-1/2 md:-translate-x-1/2">
             <motion.div
               role="menu"
               aria-label="New OD category selector"
@@ -107,7 +107,7 @@ export function QuickOdLauncher({
                 filter: reducedMotion ? 'none' : 'blur(10px)',
               }}
               transition={SPRING_LIQUID}
-              className="liquid-glass-menu pointer-events-auto w-full max-w-[390px] sm:max-w-[430px] overflow-hidden rounded-[26px] p-3.5 shadow-[var(--shadow-float)]"
+              className="liquid-glass-menu pointer-events-auto w-full max-w-[390px] sm:max-w-[430px] max-h-[calc(100dvh-7.5rem)] overflow-y-auto overscroll-contain rounded-[26px] p-3.5 shadow-[var(--shadow-float)]"
             >
               <AnimatePresence mode="wait" initial={false}>
                 {view === 'root' && (
@@ -226,7 +226,7 @@ export function QuickOdLauncher({
                       <button
                         type="button"
                         onClick={() => setView('root')}
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span>Back</span>
@@ -236,7 +236,7 @@ export function QuickOdLauncher({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-2 min-[360px]:grid-cols-4 gap-1.5">
                       {EVENT_ITEMS.map((item, idx) => {
                         const Icon = item.icon;
                         return (
@@ -285,7 +285,7 @@ export function QuickOdLauncher({
                       <button
                         type="button"
                         onClick={() => setView('root')}
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span>Back</span>
@@ -295,7 +295,7 @@ export function QuickOdLauncher({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-1 min-[350px]:grid-cols-2 gap-1.5">
                       {INTERNAL_WORK_OPTIONS.map((item, idx) => {
                         const Icon = item.icon;
                         return (
@@ -334,7 +334,7 @@ export function QuickOdLauncher({
                     <button
                       type="button"
                       onClick={() => onSelectInternalWork?.('Other Department Work')}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)]/85 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)]/85 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <span>Skip &amp; open form directly</span>
                       <ArrowRight className="h-3 w-3" />
@@ -355,7 +355,7 @@ export function QuickOdLauncher({
                       <button
                         type="button"
                         onClick={() => setView('root')}
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] cursor-pointer"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span>Back</span>
@@ -366,7 +366,7 @@ export function QuickOdLauncher({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-1 min-[350px]:grid-cols-2 gap-1.5">
                       {SPORTS_ACTIVITY_OPTIONS.map((item, idx) => {
                         const Icon = item.icon;
                         return (
@@ -405,7 +405,7 @@ export function QuickOdLauncher({
                     <button
                       type="button"
                       onClick={() => onSelectSportsActivity?.('Sports Practice')}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)]/85 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)]/85 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <span>Quick start Sports OD</span>
                       <ArrowRight className="h-3 w-3" />

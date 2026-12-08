@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataRepository } from '@/services/dataRepository';
 import { isFirebaseConfigured } from '@/services/firebase/config';
 
@@ -19,10 +20,21 @@ export function useFacultyList(departmentId?: string) {
 }
 
 export function useStaffList(departmentId?: string) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    const unsubscribe = dataRepository.subscribeStaff(departmentId, (staff) => {
+      queryClient.setQueryData(['staffList', departmentId ?? 'all'], staff);
+    });
+    return () => unsubscribe();
+  }, [departmentId, queryClient]);
+
   return useQuery({
     queryKey: ['staffList', departmentId ?? 'all'],
     queryFn: () => dataRepository.listStaff(departmentId),
     enabled: isFirebaseConfigured,
+    staleTime: Infinity,
   });
 }
 

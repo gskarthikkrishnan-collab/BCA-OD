@@ -44,6 +44,132 @@ service cloud.firestore {
       return isActiveUser() && currentUserDoc().role == role;
     }
 
+    function isActiveBcaFaculty(uid) {
+      return uid is string &&
+        uid.size() > 0 &&
+        exists(/databases/$(database)/documents/users/$(uid)) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.role == 'faculty' &&
+        get(/databases/$(database)/documents/users/$(uid)).data.departmentId == 'dept_bca' &&
+        get(/databases/$(database)/documents/users/$(uid)).data.isActive == true;
+    }
+
+    function isActiveBcaStaff(uid) {
+      return uid is string &&
+        uid.size() > 0 &&
+        exists(/databases/$(database)/documents/users/$(uid)) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.role in ['faculty', 'hod'] &&
+        get(/databases/$(database)/documents/users/$(uid)).data.departmentId == 'dept_bca' &&
+        get(/databases/$(database)/documents/users/$(uid)).data.isActive == true;
+    }
+
+    function isValidInternalWorkType(workType) {
+      return workType in [
+        'Event Coordination',
+        'Technical Work',
+        'Lab Work',
+        'Department Volunteering',
+        'Documentation Work',
+        'Event Preparation',
+        'Faculty-Assigned Work',
+        'Other Department Work'
+      ];
+    }
+
+    function isValidEventCategory(category) {
+      return category in [
+        'Hackathon',
+        'Workshop',
+        'Conference',
+        'Symposium',
+        'Competition',
+        'Industrial Visit',
+        'Research Seminar',
+        'Sports / Cultural Academic'
+      ];
+    }
+
+    function isValidSportsActivityType(activityType) {
+      return activityType in [
+        'Sports Practice',
+        'Sports Training / Coaching',
+        'Inter-College Tournament',
+        'Intra-College Sports',
+        'District / State / National Tournament',
+        'Athletics / Sports Meet',
+        'Sports Selection / Trials',
+        'Other Sports Activity'
+      ];
+    }
+
+    function validInternalOdFields(data) {
+      return data.odType == 'internal_department_work' &&
+        isValidInternalWorkType(data.internalWorkType) &&
+        data.workTitle is string && data.workTitle.size() >= 3 &&
+        data.workDescription is string && data.workDescription.size() >= 10 &&
+        data.workLocation is string && data.workLocation.size() >= 2 &&
+        isActiveBcaStaff(data.assignedFacultyId) &&
+        data.proofRequired == false &&
+        data.completionVerificationRequired == false &&
+        data.completionStatus == 'not_required' &&
+        data.attachments is list && data.attachments.size() == 0;
+    }
+
+    function validEventOdFields(data) {
+      return data.odType == 'event_participation' &&
+        isValidEventCategory(data.eventCategory) &&
+        data.proofRequired == true &&
+        data.completionVerificationRequired == true &&
+        data.completionStatus in ['pending', 'submitted', 'verified'];
+    }
+
+    function validSportsOdFields(data) {
+      return data.odType == 'sports' &&
+        isValidSportsActivityType(data.sportsActivityType) &&
+        data.sportName is string && data.sportName.size() >= 2 &&
+        data.activityName is string && data.activityName.size() >= 3 &&
+        data.sportsLocationType in ['inside_practice', 'inside_event', 'outside_practice', 'outside_tournament'] &&
+        data.representationLevel in ['Department', 'College', 'Inter-College', 'University', 'District', 'State', 'National', 'Other'] &&
+        data.participationType in ['individual', 'team'] &&
+        (data.participationType != 'team' || (data.teamName is string && data.teamName.size() >= 2)) &&
+        isActiveBcaStaff(data.sportsCoordinatorId) &&
+        (
+          (
+            data.sportsLocationType == 'inside_practice' &&
+            data.proofRequired == false &&
+            data.completionVerificationRequired == false &&
+            data.completionStatus == 'not_required' &&
+            data.attachments is list && data.attachments.size() == 0
+          ) ||
+          (
+            data.sportsLocationType == 'inside_event' &&
+            data.proofRequired == false &&
+            data.completionVerificationRequired == false &&
+            data.completionStatus == 'not_required'
+          ) ||
+          (
+            data.sportsLocationType == 'outside_practice' &&
+            data.proofRequired == false &&
+            data.completionVerificationRequired == true &&
+            data.completionStatus in ['pending', 'submitted', 'verified']
+          ) ||
+          (
+            data.sportsLocationType == 'outside_tournament' &&
+            data.certificateAvailability in ['yes', 'no', 'not_sure'] &&
+            data.proofRequired == true &&
+            data.completionVerificationRequired == true &&
+            data.completionStatus in ['pending', 'submitted', 'verified']
+          )
+        );
+    }
+
+    function sameImmutableOdTypeFields() {
+      return request.resource.data.get('odType', 'event_participation') == resource.data.get('odType', 'event_participation') &&
+        request.resource.data.get('proofRequired', true) == resource.data.get('proofRequired', true) &&
+        request.resource.data.get('completionVerificationRequired', true) == resource.data.get('completionVerificationRequired', true) &&
+        request.resource.data.get('sportsLocationType', '') == resource.data.get('sportsLocationType', '') &&
+        request.resource.data.get('sportsActivityType', '') == resource.data.get('sportsActivityType', '');
+    }
+
     // Users collection: Google-verified email determines role; BCA-only department enforced.
     match /users/{uid} {
       allow read: if isAuthorizedEmail();
@@ -74,7 +200,8 @@ service cloud.firestore {
       allow write: if hasRole('hod');
     }
 
-    // OD Requests collection: strict workflow state machine & BCA department checks.
+    // OD Requests collection:
+    // Enforces Event, Internal Department Work, and Sports OD rules & anti-bypass immutability.
     match /odRequests/{requestId} {
       allow read: if isActiveUser() && (
         resource.data.studentId == request.auth.uid ||
@@ -86,33 +213,126 @@ service cloud.firestore {
         hasRole('student') &&
         request.resource.data.studentId == request.auth.uid &&
         request.resource.data.departmentId == 'dept_bca' &&
-        request.resource.data.status in ['draft', 'pending_faculty'];
+        request.resource.data.status in ['draft', 'pending_coordinator', 'pending_faculty'] &&
+        (
+          validInternalOdFields(request.resource.data) ||
+          validEventOdFields(request.resource.data) ||
+          validSportsOdFields(request.resource.data)
+        );
 
       allow update: if isActiveUser() && (
+        // Student draft edit / submit
         (
           hasRole('student') &&
           resource.data.studentId == request.auth.uid &&
           resource.data.status == 'draft' &&
           request.resource.data.studentId == request.auth.uid &&
-          request.resource.data.status in ['draft', 'pending_faculty']
+          request.resource.data.status in ['draft', 'pending_coordinator', 'pending_faculty'] &&
+          sameImmutableOdTypeFields() &&
+          (
+            validInternalOdFields(request.resource.data) ||
+            validEventOdFields(request.resource.data) ||
+            validSportsOdFields(request.resource.data)
+          )
         ) ||
+        // Student post-approval Event Participation / Sports completion certificate submission
+        (
+          hasRole('student') &&
+          resource.data.studentId == request.auth.uid &&
+          resource.data.status == 'approved' &&
+          resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
+          resource.data.get('completionVerificationRequired', false) == true &&
+          request.resource.data.status == 'approved' &&
+          request.resource.data.completionStatus == 'submitted' &&
+          sameImmutableOdTypeFields() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'completionStatus',
+            'completionAttachments',
+            'completionNotes',
+            'completionSubmittedAt',
+            'certificateAvailability',
+            'sportsResult',
+            'sportsResultDetail',
+            'updatedAt'
+          ])
+        ) ||
+        // Faculty / Assigned Staff / Coordinator review
         (
           hasRole('faculty') &&
           resource.data.studentId != request.auth.uid &&
-          resource.data.departmentId == currentUserDoc().departmentId &&
-          resource.data.status == 'pending_faculty' &&
-          request.resource.data.status in ['pending_hod', 'rejected_by_faculty'] &&
+          resource.data.departmentId == 'dept_bca' &&
+          resource.data.status in ['pending_coordinator', 'pending_faculty', 'pending_hod'] &&
+          request.resource.data.status in ['pending_faculty', 'approved', 'rejected_by_faculty'] &&
+          sameImmutableOdTypeFields() &&
           (
-            resource.data.studentSnapshot.classAdvisorId == '' ||
-            resource.data.studentSnapshot.classAdvisorId == request.auth.uid
+            (
+              resource.data.get('odType', 'event_participation') == 'internal_department_work' &&
+              resource.data.assignedFacultyId == request.auth.uid
+            ) ||
+            (
+              resource.data.get('odType', 'event_participation') == 'sports' &&
+              (
+                resource.data.sportsCoordinatorId == request.auth.uid ||
+                resource.data.studentSnapshot.classAdvisorId == '' ||
+                resource.data.studentSnapshot.classAdvisorId == request.auth.uid
+              )
+            ) ||
+            (
+              resource.data.get('odType', 'event_participation') == 'event_participation' &&
+              (
+                resource.data.studentSnapshot.classAdvisorId == '' ||
+                resource.data.studentSnapshot.classAdvisorId == request.auth.uid
+              )
+            )
           )
         ) ||
+        // Faculty / Assigned Staff / Coordinator Event & Sports completion verification after approval
+        (
+          hasRole('faculty') &&
+          resource.data.studentId != request.auth.uid &&
+          resource.data.departmentId == 'dept_bca' &&
+          resource.data.status == 'approved' &&
+          resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
+          resource.data.get('completionVerificationRequired', false) == true &&
+          request.resource.data.status == 'approved' &&
+          request.resource.data.completionStatus in ['verified', 'pending'] &&
+          sameImmutableOdTypeFields() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'completionStatus',
+            'completionVerifiedBy',
+            'completionVerifiedByName',
+            'completionVerifiedAt',
+            'completionReviewNotes',
+            'updatedAt'
+          ])
+        ) ||
+        // HOD review or completion verification
         (
           hasRole('hod') &&
           resource.data.studentId != request.auth.uid &&
-          resource.data.departmentId == currentUserDoc().departmentId &&
-          resource.data.status == 'pending_hod' &&
-          request.resource.data.status in ['approved', 'rejected_by_hod']
+          resource.data.departmentId == 'dept_bca' &&
+          sameImmutableOdTypeFields() &&
+          (
+            (
+              resource.data.status in ['pending_coordinator', 'pending_faculty', 'pending_hod'] &&
+              request.resource.data.status in ['pending_faculty', 'approved', 'rejected_by_hod']
+            ) ||
+            (
+              resource.data.status == 'approved' &&
+              resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
+              resource.data.get('completionVerificationRequired', false) == true &&
+              request.resource.data.status == 'approved' &&
+              request.resource.data.completionStatus in ['verified', 'pending'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'completionStatus',
+                'completionVerifiedBy',
+                'completionVerifiedByName',
+                'completionVerifiedAt',
+                'completionReviewNotes',
+                'updatedAt'
+              ])
+            )
+          )
         )
       );
 
@@ -126,7 +346,7 @@ service cloud.firestore {
       allow read: if isActiveUser() && (
         hasRole('hod') ||
         hasRole('faculty') ||
-        get(/databases/$(database)/documents/odRequests/$(resource.data.requestId)).data.studentId == request.auth.uid
+        resource.data.studentId == request.auth.uid
       );
       allow create: if isActiveUser() &&
         request.resource.data.reviewerId == request.auth.uid;
@@ -143,13 +363,60 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Sanitized public verification records for QR scanning
+    // Sanitized public verification records for QR scanning (written by Faculty or HOD upon approval)
     match /publicVerifications/{refCode} {
       allow read: if true;
       allow create, update: if isActiveUser() &&
-        hasRole('hod') &&
+        (hasRole('hod') || hasRole('faculty')) &&
         request.resource.data.status == 'approved';
       allow delete: if false;
+    }
+
+    // Customizable Report Builder: Templates (Built-in handled statically + custom/uploaded in Firestore)
+    match /reportTemplates/{templateId} {
+      allow read: if isActiveUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        ((hasRole('faculty') || hasRole('hod')) && resource.data.departmentId == 'dept_bca') ||
+        (hasRole('student') && resource.data.departmentId == 'dept_bca' && resource.data.studentAllowed == true)
+      );
+      allow create, update: if isActiveUser() &&
+        (hasRole('faculty') || hasRole('hod')) &&
+        request.resource.data.departmentId == 'dept_bca' &&
+        (request.resource.data.ownerId == request.auth.uid || hasRole('hod'));
+      allow delete: if isActiveUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        (hasRole('hod') && resource.data.departmentId == 'dept_bca')
+      );
+    }
+
+    // Saved Report Presets (Owner private or HOD-shared department presets)
+    match /reportPresets/{presetId} {
+      allow read: if isActiveUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        (resource.data.isShared == true && resource.data.departmentId == 'dept_bca' && (hasRole('faculty') || hasRole('hod')))
+      );
+      allow create, update: if isActiveUser() &&
+        request.resource.data.departmentId == 'dept_bca' &&
+        (
+          request.resource.data.ownerId == request.auth.uid ||
+          (hasRole('hod') && request.resource.data.isShared == true)
+        );
+      allow delete: if isActiveUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        (hasRole('hod') && resource.data.departmentId == 'dept_bca')
+      );
+    }
+
+    // Immutable Report Export Audit Logs
+    match /reportExports/{exportId} {
+      allow read: if isActiveUser() && (
+        resource.data.actorId == request.auth.uid ||
+        (hasRole('hod') && resource.data.departmentId == 'dept_bca')
+      );
+      allow create: if isActiveUser() &&
+        request.resource.data.actorId == request.auth.uid &&
+        request.resource.data.departmentId == 'dept_bca';
+      allow update, delete: if false;
     }
   }
 }

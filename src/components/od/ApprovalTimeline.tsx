@@ -97,11 +97,13 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
       timestamp: request.approvedAt,
       actor: request.approvalRef ? `Ref ${request.approvalRef}` : undefined,
     },
-    ...(isSports && request.completionVerificationRequired && status === 'approved'
+    ...(!isInternal &&
+    (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false) &&
+    status === 'approved'
       ? [
           {
             key: 'completion',
-            label: 'Completion Verification',
+            label: isSports ? 'Completion Verification' : 'Participation Certificate',
             state:
               request.completionStatus === 'verified'
                 ? ('done' as const)
@@ -109,10 +111,15 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
             timestamp: request.completionVerifiedAt ?? request.completionSubmittedAt,
             actor:
               request.completionStatus === 'verified'
-                ? (request.completionVerifiedByName ?? request.sportsCoordinatorName)
+                ? (request.completionVerifiedByName ??
+                    (isSports ? request.sportsCoordinatorName : 'Faculty / HOD'))
                 : request.completionStatus === 'submitted'
-                  ? 'Awaiting Coordinator Check'
-                  : 'Post-event proof required',
+                  ? isSports
+                    ? 'Awaiting Coordinator Check'
+                    : 'Awaiting Staff Verification'
+                  : isSports
+                    ? 'Post-event proof required'
+                    : 'Upload post-event certificate',
             note: request.completionReviewNotes,
           },
         ]

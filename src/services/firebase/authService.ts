@@ -6,7 +6,17 @@ import {
   type Unsubscribe,
   type User,
 } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  type Unsubscribe as FirestoreUnsubscribe,
+} from 'firebase/firestore';
 import { getFirebaseClients } from './config';
 import { BCA_DEPARTMENT, DEFAULT_DEPARTMENTS } from '@/lib/seedData';
 import { resolveAuthorizedRole } from '@/lib/authPolicy';
@@ -71,6 +81,35 @@ export async function fetchStaffDirectory(departmentId?: string): Promise<UserPr
     .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
     .filter((u) => u.isActive && (u.role === 'faculty' || u.role === 'hod'))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function subscribeStaffDirectory(
+  departmentId: string | undefined,
+  onData: (users: UserProfile[]) => void,
+  onError?: (err: Error) => void,
+): FirestoreUnsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients) {
+    onData([]);
+    return () => {};
+  }
+  const q = departmentId
+    ? query(collection(clients.db, 'users'), where('departmentId', '==', departmentId))
+    : query(collection(clients.db, 'users'));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const staff = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
+        .filter((u) => u.isActive && (u.role === 'faculty' || u.role === 'hod'))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(staff);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
 }
 
 export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {

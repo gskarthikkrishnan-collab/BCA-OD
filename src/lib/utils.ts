@@ -126,3 +126,47 @@ export function sanitizeFirestoreData<T>(value: T): T {
   }
   return value;
 }
+
+/**
+ * Downloads an uploaded Cloudinary PDF or image attachment directly to the user's device,
+ * preserving filename when CORS fetch succeeds and falling back cleanly to Cloudinary's attachment flag.
+ */
+export async function downloadAttachmentFile(att: {
+  name: string;
+  downloadUrl?: string;
+}): Promise<void> {
+  if (!att.downloadUrl) {
+    throw new Error('Download link is unavailable for this attachment.');
+  }
+  const url = att.downloadUrl;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Download failed with status ${response.status}`);
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = att.name || 'certificate';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+  } catch {
+    const fallbackUrl =
+      url.includes('res.cloudinary.com') &&
+      url.includes('/upload/') &&
+      !url.includes('/fl_attachment')
+        ? url.replace('/upload/', '/upload/fl_attachment/')
+        : url;
+    const anchor = document.createElement('a');
+    anchor.href = fallbackUrl;
+    anchor.download = att.name || 'certificate';
+    anchor.target = '_blank';
+    anchor.rel = 'noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  }
+}

@@ -85,9 +85,17 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   overflow-x: clip;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 220ms ease, color 220ms ease;
+}
+
+input[type='date'],
+input[type='time'] {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Custom restrained scrollbar */
@@ -314,7 +322,7 @@ body {
 
 /* Safe area spacing for mobile floating dock */
 .pb-safe-dock {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6.75rem);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7.25rem);
 }
 
 .no-scrollbar {

@@ -16,6 +16,7 @@ import {
   validateUploadFile,
 } from '@/lib/validation';
 import { TEST_REQUESTS } from './fixtures';
+import { extractApprovalRefFromQr } from '@/services/firebase/odService';
 
 describe('Form & Upload Validation', () => {
   it('restricts BCA onboarding profile to dept_bca and years 1, 2, 3', () => {
@@ -190,5 +191,18 @@ describe('Form & Upload Validation', () => {
         sportsCoordinatorId: 'faculty_meera',
       }).success,
     ).toBe(true);
+  });
+
+  it('extracts approval reference codes cleanly from verification URLs, JSON, and raw text', () => {
+    expect(extractApprovalRefFromQr('https://bca-od.netlify.app/verify/OD-2026-BCA-4821A')).toBe(
+      'OD-2026-BCA-4821A',
+    );
+    expect(extractApprovalRefFromQr('https://bca-od.netlify.app/scan?ref=od-2026-bca-1234z')).toBe(
+      'OD-2026-BCA-1234Z',
+    );
+    expect(extractApprovalRefFromQr('{"approvalRef":"od-2026-bca-9999k"}')).toBe(
+      'OD-2026-BCA-9999K',
+    );
+    expect(extractApprovalRefFromQr('  od-2026-bca-0001a  ')).toBe('OD-2026-BCA-0001A');
   });
 });

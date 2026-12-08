@@ -34,7 +34,7 @@ export function ExpandableActionButton({
       className={cn(
         'relative inline-flex shrink-0 items-center justify-center rounded-full cursor-pointer select-none transition-colors duration-250 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/40',
         isOpen ? 'liquid-glass-fab-open' : 'liquid-glass-fab',
-        showLabelOnDesktop ? 'h-11 px-4 gap-2 text-xs font-semibold' : 'h-[52px] w-[52px]',
+        showLabelOnDesktop ? 'h-11 px-4 gap-2 text-xs font-semibold' : 'h-[56px] w-[56px]',
         className,
       )}
     >

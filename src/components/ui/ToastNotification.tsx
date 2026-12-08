@@ -40,7 +40,7 @@ export function ToastNotification() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-2 px-4 md:top-auto md:bottom-6 md:left-6 md:right-auto md:items-start md:px-0"
+      className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[60] flex flex-col items-center gap-2 px-3 md:top-auto md:bottom-6 md:left-6 md:right-auto md:items-start md:px-0"
     >
       <AnimatePresence initial={false}>
         {toasts.map((toast) => (
@@ -51,7 +51,7 @@ export function ToastNotification() {
             animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
             exit={{ opacity: 0, y: 10, scale: 0.94, filter: 'blur(4px)' }}
             transition={SPRING_LIQUID}
-            className="liquid-glass-menu pointer-events-auto relative flex w-full max-w-[356px] items-center gap-3 overflow-hidden rounded-full p-2 pr-2.5"
+            className="liquid-glass-menu pointer-events-auto relative flex w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[356px] items-center gap-3 overflow-hidden rounded-full p-2 pr-2.5"
           >
             {/* Pending ambient shimmer (00:08) */}
             {toast.variant === 'pending' && !reducedMotion && (

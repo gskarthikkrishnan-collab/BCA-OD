@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Bell,
   CheckSquare,
+  FileSpreadsheet,
   FileText,
   Home,
   QrCode,
@@ -51,6 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         return [
           { to: '/student', label: 'Home', icon: Home, end: true },
           { to: '/student/requests', label: 'Requests', icon: FileText },
+          { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
           {
             to: '/student/notifications',
             label: 'Alerts',
@@ -63,6 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         return [
           { to: '/faculty', label: 'Review', icon: CheckSquare, end: true },
           { to: '/scan', label: 'Scan', icon: QrCode },
+          { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
           {
             to: '/notifications',
             label: 'Alerts',
@@ -75,6 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         return [
           { to: '/hod', label: 'Approvals', icon: ShieldCheck, end: true },
           { to: '/scan', label: 'Scan', icon: QrCode },
+          { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
           {
             to: '/notifications',
             label: 'Alerts',
@@ -127,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-[100dvh] overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Subtle minimalist top header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/70 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl items-center justify-between gap-3 px-3.5 sm:px-6">
           <Link to={navItems[0]?.to ?? '/'} className="flex items-center gap-2.5 group min-w-0">
             <BrandLogo className="h-9 w-9 transition-transform group-hover:scale-105 group-hover:-rotate-2" />
             <div className="leading-none truncate">
@@ -163,16 +167,22 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main
         key={location.pathname.split('/').slice(0, 3).join('/')}
         className={cn(
-          'mx-auto max-w-4xl px-4 pt-5 sm:px-6 sm:pt-7 md:pb-14',
+          'mx-auto max-w-4xl px-3.5 pt-4 sm:px-6 sm:pt-7 md:pb-14',
           'pb-safe-dock',
         )}
       >
         {children}
       </main>
 
+      {/* Subtle canvas fade behind mobile floating dock */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-20 bg-gradient-to-t from-[var(--bg-canvas)]/90 via-[var(--bg-canvas)]/45 to-transparent md:hidden"
+      />
+
       {/* Mobile Liquid-Glass Floating Dock + Detached Morphing '+' Button */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-2.5 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] md:hidden">
-        <div className="pointer-events-auto min-w-0 max-w-full">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-2 px-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] md:hidden">
+        <div className="pointer-events-auto min-w-0 flex-1 max-w-[350px]">
           <FloatingNavbar items={navItems} dimmed={launcherOpen} compactMobile />
         </div>
         {isStudent && (

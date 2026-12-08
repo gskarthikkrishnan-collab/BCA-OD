@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Check, CheckSquare, QrCode, Search, X } from 'lucide-react';
+import { Check, CheckSquare, FileSpreadsheet, QrCode, Search, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests, useReviewOdMutation } from '@/hooks/useOdRequests';
@@ -147,21 +147,32 @@ export function FacultyDashboardPage() {
               </p>
             </SurfaceGlowCard>
           </div>
-          <AnimatedButton
-            variant="secondary"
-            size="sm"
-            onClick={() => navigate('/scan')}
-            className="w-full sm:w-auto"
-          >
-            <QrCode className="h-3.5 w-3.5" />
-            <span>Scan OD QR Pass</span>
-          </AnimatedButton>
+          <div className="flex flex-wrap gap-2">
+            <AnimatedButton
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate('/scan')}
+              className="flex-1 sm:flex-none"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span>Scan QR</span>
+            </AnimatedButton>
+            <AnimatedButton
+              variant="primary"
+              size="sm"
+              onClick={() => navigate('/reports')}
+              className="flex-1 sm:flex-none"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Report Builder</span>
+            </AnimatedButton>
+          </div>
         </div>
       </div>
 
       {/* Tabs + Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 self-start">
+        <div className="grid w-full grid-cols-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
           {(
             [
               { id: 'pending', label: `Pending (${pendingQueue.length})` },
@@ -175,7 +186,7 @@ export function FacultyDashboardPage() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'relative rounded-full px-4 py-1.5 text-xs font-medium cursor-pointer',
+                  'relative rounded-full px-4 py-2 sm:py-1.5 text-xs font-medium cursor-pointer text-center',
                   active ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
                 )}
               >
@@ -200,7 +211,7 @@ export function FacultyDashboardPage() {
               placeholder="Student, reg no, event..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+              className="h-10 sm:h-9 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-base sm:text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
             />
           </div>
 
@@ -208,7 +219,7 @@ export function FacultyDashboardPage() {
             aria-label="Filter by section"
             value={sectionFilter}
             onChange={(e) => setSectionFilter(e.target.value)}
-            className="h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            className="h-10 sm:h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base sm:text-xs font-medium text-[var(--text-primary)] cursor-pointer"
           >
             {sections.map((sec) => (
               <option key={sec} value={sec}>
@@ -222,7 +233,7 @@ export function FacultyDashboardPage() {
             aria-label="Filter by OD start date"
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
-            className="h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-primary)]"
+            className="h-10 sm:h-9 min-w-0 w-full sm:w-auto rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-base sm:text-xs text-[var(--text-primary)]"
           />
         </div>
       </div>
@@ -258,6 +269,7 @@ export function FacultyDashboardPage() {
                       <AnimatedButton
                         variant="danger"
                         size="sm"
+                        className="flex-1 h-9 sm:h-8 sm:flex-none"
                         onClick={() => setDialogTarget({ request: req, decision: 'reject' })}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -266,6 +278,7 @@ export function FacultyDashboardPage() {
                       <AnimatedButton
                         variant="primary"
                         size="sm"
+                        className="flex-1 h-9 sm:h-8 sm:flex-none"
                         onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
                       >
                         <Check className="h-3.5 w-3.5" />

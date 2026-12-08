@@ -109,16 +109,16 @@ export function FileUpload({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-xs font-medium text-[var(--text-secondary)]">Document Category</span>
-        <div className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-0.5">
+        <div className="inline-flex max-w-full overflow-x-auto no-scrollbar rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-0.5">
           {categories.map((opt) => (
             <button
               key={opt.id}
               type="button"
               onClick={() => setDocType(opt.id)}
               className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer',
+                'shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 sm:py-1 text-xs font-medium transition-colors cursor-pointer',
                 docType === opt.id
                   ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -147,7 +147,7 @@ export function FileUpload({
           }
         }}
         className={cn(
-          'group relative flex flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-7 text-center transition-colors cursor-pointer',
+          'group relative flex flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-5 sm:px-5 sm:py-7 text-center transition-colors cursor-pointer',
           isDragging
             ? 'border-[var(--text-primary)] bg-[var(--bg-elevated)]'
             : 'border-[var(--border-hairline)] bg-[var(--bg-inset)]/70 hover:border-[var(--border-strong)] hover:bg-[var(--bg-inset)]',

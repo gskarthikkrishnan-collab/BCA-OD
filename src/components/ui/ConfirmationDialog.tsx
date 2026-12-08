@@ -70,11 +70,16 @@ export function ConfirmationDialog({
           rows={3}
         />
 
-        <div className="flex items-center justify-end gap-2.5 pt-2">
-          <AnimatedButton variant="ghost" onClick={onClose} disabled={status === 'loading'}>
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-end sm:gap-2.5">
+          <AnimatedButton
+            variant="ghost"
+            onClick={onClose}
+            disabled={status === 'loading'}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </AnimatedButton>
-          <div className="min-w-[150px]">
+          <div className="w-full sm:w-auto sm:min-w-[150px]">
             <MorphingButton
               status={status}
               idleLabel={confirmLabel}

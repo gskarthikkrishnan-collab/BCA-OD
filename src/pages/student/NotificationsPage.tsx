@@ -38,7 +38,7 @@ export function NotificationsPage() {
 
   return (
     <PageTransition className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
             Notifications
@@ -54,6 +54,7 @@ export function NotificationsPage() {
             size="sm"
             onClick={() => markAllRead.mutate()}
             isLoading={markAllRead.isPending}
+            className="w-full sm:w-auto"
           >
             <CheckCheck className="h-3.5 w-3.5" />
             <span>Mark all read</span>

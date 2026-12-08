@@ -36,7 +36,7 @@ export function AnimatedModal({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
         >
@@ -51,12 +51,12 @@ export function AnimatedModal({
 
           <motion.div
             layoutId={layoutId}
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            exit={{ opacity: 0, scale: 0.96, y: 16 }}
             transition={SPRING_MORPH}
             className={cn(
-              'relative z-10 w-full max-h-[88vh] overflow-y-auto rounded-[24px] border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 shadow-[var(--shadow-float)]',
+              'relative z-10 w-full max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[26px] rounded-b-none border border-[var(--border-hairline)] bg-[var(--bg-card)] p-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] shadow-[var(--shadow-float)] sm:rounded-[24px] sm:p-6',
               maxWidthClass,
             )}
           >
