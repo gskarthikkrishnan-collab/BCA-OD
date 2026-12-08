@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
 import { formatDateRange, formatDateTime, durationLabel } from '@/lib/utils';
+import { sportsLocationLabel } from '@/lib/sportsOptions';
 import type { OdRequest } from '@/types/domain';
 
 export async function buildClientPreviewOdPdf(
@@ -69,20 +70,60 @@ export async function buildClientPreviewOdPdf(
     y -= 20;
   }
 
-  // Event & OD Details
+  const isInternal = request.odType === 'internal_department_work';
+  const isSports = request.odType === 'sports';
+
+  // Event / Internal Work / Sports & OD Details
   y -= 10;
-  page.drawText('EVENT & ON-DUTY AUTHORIZATION DETAILS', { x: 40, y, size: 9, font: fontBold, color: muted });
+  page.drawText(
+    isSports
+      ? 'SPORTS OD & PARTICIPATION DETAILS'
+      : isInternal
+        ? 'INTERNAL DEPARTMENT WORK & OD DETAILS'
+        : 'EVENT & ON-DUTY AUTHORIZATION DETAILS',
+    { x: 40, y, size: 9, font: fontBold, color: muted },
+  );
   y -= 10;
   page.drawLine({ start: { x: 40, y }, end: { x: width - 40, y }, thickness: 0.75, color: hairline });
 
-  const eventRows: [string, string][] = [
-    ['Event Title', request.eventName],
-    ['Category', request.eventCategory],
-    ['Organizer', request.organizer],
-    ['Venue', request.venue],
-    ['Event Schedule', `${formatDateRange(request.eventStartDate, request.eventEndDate)} (${request.startTime} – ${request.endTime})`],
-    ['Approved OD Period', `${formatDateRange(request.odStartDate, request.odEndDate)} · ${durationLabel(request.durationType)}`],
-  ];
+  const eventRows: [string, string][] = isSports
+    ? [
+        ['OD Type', 'Sports OD'],
+        ['Sport & Activity', `${request.sportName ?? 'Sports'} · ${request.sportsActivityType ?? request.eventCategory}`],
+        ['Activity / Meet', request.activityName ?? request.eventName],
+        [
+          'Participation & Level',
+          `${request.participationType === 'team' ? `Team (${request.teamName ?? 'College Team'})` : 'Individual'} · ${request.representationLevel ?? 'College'}`,
+        ],
+        ['Venue & Category', `${request.venue} · ${sportsLocationLabel(request.sportsLocationType)}`],
+        ['Sports Authority', request.sportsCoordinatorName ?? 'Authorized PED / Coordinator'],
+        ['Approved OD Period', `${formatDateRange(request.odStartDate, request.odEndDate)} · ${durationLabel(request.durationType)}`],
+        [
+          'Completion Policy',
+          request.completionVerificationRequired
+            ? 'Post-activity verification required'
+            : 'No completion proof required',
+        ],
+      ]
+    : isInternal
+      ? [
+          ['OD Type', 'Internal Department Work OD'],
+          ['Work Title', request.workTitle ?? request.eventName],
+          ['Work Category', request.internalWorkType ?? request.eventCategory],
+          ['Assigned Faculty', request.assignedFacultyName ?? request.facultyApproverName ?? 'Department Faculty'],
+          ['Work Location', request.workLocation ?? request.venue],
+          ['Schedule', `${formatDateRange(request.odStartDate, request.odEndDate)} (${request.startTime} – ${request.endTime})`],
+          ['Approved OD Period', `${formatDateRange(request.odStartDate, request.odEndDate)} · ${durationLabel(request.durationType)}`],
+          ['Proof Requirement', 'Proof not required (Internal Work)'],
+        ]
+      : [
+          ['Event Title', request.eventName],
+          ['Category', request.eventCategory],
+          ['Organizer', request.organizer],
+          ['Venue', request.venue],
+          ['Event Schedule', `${formatDateRange(request.eventStartDate, request.eventEndDate)} (${request.startTime} – ${request.endTime})`],
+          ['Approved OD Period', `${formatDateRange(request.odStartDate, request.odEndDate)} · ${durationLabel(request.durationType)}`],
+        ];
 
   y -= 20;
   for (const [label, value] of eventRows) {
@@ -91,24 +132,36 @@ export async function buildClientPreviewOdPdf(
     y -= 20;
   }
 
-  // Approval sign-off chain
+  // Approval sign-off chain (single approval: Faculty/Staff or HOD)
   y -= 14;
   page.drawText('DIGITAL SIGN-OFF RECORD', { x: 40, y, size: 9, font: fontBold, color: muted });
   y -= 10;
   page.drawLine({ start: { x: 40, y }, end: { x: width - 40, y }, thickness: 0.75, color: hairline });
 
-  y -= 22;
-  page.drawText('Faculty Advisor Approval:', { x: 40, y, size: 9.5, font: fontRegular, color: muted });
-  page.drawText(
-    `${request.facultyApproverName ?? 'Verified Faculty'} · ${formatDateTime(request.facultyReviewedAt)}`,
-    { x: 195, y, size: 9.5, font: fontBold, color: ink },
-  );
-  y -= 20;
-  page.drawText('Head of Department Sign-Off:', { x: 40, y, size: 9.5, font: fontRegular, color: muted });
-  page.drawText(
-    `${request.hodApproverName ?? 'Department HOD'} · ${formatDateTime(request.hodReviewedAt)}`,
-    { x: 195, y, size: 9.5, font: fontBold, color: ink },
-  );
+  if (request.facultyApproverName) {
+    y -= 22;
+    page.drawText('Faculty / Staff Approval:', { x: 40, y, size: 9.5, font: fontRegular, color: muted });
+    page.drawText(
+      `${request.facultyApproverName} · ${formatDateTime(request.facultyReviewedAt)}`,
+      { x: 195, y, size: 9.5, font: fontBold, color: ink },
+    );
+  }
+  if (request.hodApproverName) {
+    y -= 20;
+    page.drawText('Head of Department Sign-Off:', { x: 40, y, size: 9.5, font: fontRegular, color: muted });
+    page.drawText(
+      `${request.hodApproverName} · ${formatDateTime(request.hodReviewedAt)}`,
+      { x: 195, y, size: 9.5, font: fontBold, color: ink },
+    );
+  }
+  if (!request.facultyApproverName && !request.hodApproverName) {
+    y -= 22;
+    page.drawText('Authorized Sign-Off:', { x: 40, y, size: 9.5, font: fontRegular, color: muted });
+    page.drawText(
+      `BCA Authority · ${formatDateTime(request.approvedAt)}`,
+      { x: 195, y, size: 9.5, font: fontBold, color: ink },
+    );
+  }
 
   // QR Verification Box
   const verifyUrl = `${originUrl}/verify/${encodeURIComponent(request.approvalRef)}`;

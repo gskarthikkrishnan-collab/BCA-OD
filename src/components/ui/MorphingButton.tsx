@@ -11,6 +11,7 @@ interface MorphingButtonProps {
   loadingLabel?: string;
   successLabel?: string;
   errorLabel?: string;
+  successVariant?: 'emerald' | 'surface';
   onClick?: () => void;
   type?: 'button' | 'submit';
   disabled?: boolean;
@@ -24,6 +25,7 @@ export function MorphingButton({
   loadingLabel = 'Processing...',
   successLabel = 'Confirmed',
   errorLabel = 'Try Again',
+  successVariant = 'emerald',
   onClick,
   type = 'button',
   disabled = false,
@@ -33,6 +35,11 @@ export function MorphingButton({
   const isBusy = status === 'loading';
   const isSuccess = status === 'success';
   const isError = status === 'error';
+
+  const successClass =
+    successVariant === 'surface'
+      ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-sm hover:opacity-95'
+      : 'bg-emerald-500 text-white shadow-[0_6px_24px_-6px_rgba(34,197,94,0.65)]';
 
   return (
     <motion.button
@@ -47,7 +54,7 @@ export function MorphingButton({
         'relative overflow-hidden h-12 rounded-full px-6 text-sm font-semibold inline-flex items-center justify-center gap-2 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/30 disabled:opacity-55 disabled:pointer-events-none transition-colors duration-250',
         fullWidth && 'w-full',
         isSuccess
-          ? 'bg-emerald-500 text-white shadow-[0_6px_24px_-6px_rgba(34,197,94,0.65)]'
+          ? successClass
           : isError
             ? 'bg-[var(--status-rejected-bg)] text-[var(--status-rejected)] border border-[var(--status-rejected-border)]'
             : isBusy
@@ -56,10 +63,10 @@ export function MorphingButton({
         className,
       )}
     >
-      {/* Subtle shimmer inside button while processing (Reference Video 2) */}
+      {/* Frosted horizontal shimmer sweep while Processing... (Reference 2 00:01) */}
       {isBusy && (
         <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
-          <span className="animate-shimmer-sweep block h-full w-1/2 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+          <span className="animate-shimmer-sweep block h-full w-1/2 bg-gradient-to-r from-transparent via-black/10 to-transparent dark:via-white/15" />
         </span>
       )}
 
@@ -94,15 +101,25 @@ export function MorphingButton({
         {status === 'success' && (
           <motion.span
             key="success"
-            initial={{ opacity: 0, scale: 0.78 }}
-            animate={{ opacity: 1, scale: 1 }}
+            initial={
+              successVariant === 'surface'
+                ? { opacity: 0, y: 6, filter: 'blur(3px)' }
+                : { opacity: 0, scale: 0.78 }
+            }
+            animate={
+              successVariant === 'surface'
+                ? { opacity: 1, y: 0, filter: 'blur(0px)' }
+                : { opacity: 1, scale: 1 }
+            }
             exit={{ opacity: 0, scale: 0.85 }}
             transition={SPRING_SNAPPY}
             className="inline-flex items-center gap-2"
           >
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/25">
-              <Check className="h-3.5 w-3.5 stroke-[2.6]" />
-            </span>
+            {successVariant === 'emerald' && (
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/25">
+                <Check className="h-3.5 w-3.5 stroke-[2.6]" />
+              </span>
+            )}
             <span>{successLabel}</span>
           </motion.span>
         )}

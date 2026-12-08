@@ -18,6 +18,14 @@ export function useFacultyList(departmentId?: string) {
   });
 }
 
+export function useStaffList(departmentId?: string) {
+  return useQuery({
+    queryKey: ['staffList', departmentId ?? 'all'],
+    queryFn: () => dataRepository.listStaff(departmentId),
+    enabled: isFirebaseConfigured,
+  });
+}
+
 export function useSystemSettings() {
   return useQuery({
     queryKey: ['systemSettings'],

@@ -19,7 +19,10 @@ describe('Cloudinary Supporting Document Upload Service', () => {
   it('requires cloud name and unsigned upload preset configuration', async () => {
     const pdf = new File(['%PDF-1.4'], 'invite.pdf', { type: 'application/pdf' });
     await expect(
-      uploadDocumentToCloudinary(pdf, 'stu_1', 'draft_1', 'invitation'),
+      uploadDocumentToCloudinary(pdf, 'stu_1', 'draft_1', 'invitation', undefined, 5, {
+        cloudName: '',
+        uploadPreset: '',
+      }),
     ).rejects.toThrowError('Cloudinary is not configured');
   });
 

@@ -36,11 +36,23 @@ export function FacultyDashboardPage() {
   } | null>(null);
 
   const pendingQueue = useMemo(
-    () => requests.filter((r) => r.status === 'pending_faculty'),
+    () =>
+      requests.filter(
+        (r) =>
+          r.status === 'pending_coordinator' ||
+          r.status === 'pending_faculty' ||
+          r.status === 'pending_hod',
+      ),
     [requests],
   );
   const reviewedHistory = useMemo(
-    () => requests.filter((r) => r.status !== 'pending_faculty' && r.status !== 'draft'),
+    () =>
+      requests.filter(
+        (r) =>
+          r.status === 'approved' ||
+          r.status === 'rejected_by_faculty' ||
+          r.status === 'rejected_by_hod',
+      ),
     [requests],
   );
 
@@ -58,6 +70,14 @@ export function FacultyDashboardPage() {
       if (!q) return true;
       return (
         req.eventName.toLowerCase().includes(q) ||
+        (req.workTitle ?? '').toLowerCase().includes(q) ||
+        (req.activityName ?? '').toLowerCase().includes(q) ||
+        (req.sportName ?? '').toLowerCase().includes(q) ||
+        (req.representationLevel ?? '').toLowerCase().includes(q) ||
+        (req.internalWorkType ?? '').toLowerCase().includes(q) ||
+        (req.workLocation ?? '').toLowerCase().includes(q) ||
+        (req.assignedFacultyName ?? '').toLowerCase().includes(q) ||
+        (req.sportsCoordinatorName ?? '').toLowerCase().includes(q) ||
         req.studentSnapshot.name.toLowerCase().includes(q) ||
         req.studentSnapshot.registerNumber.toLowerCase().includes(q)
       );
@@ -71,19 +91,21 @@ export function FacultyDashboardPage() {
     const { request, decision } = dialogTarget;
     const toastId = showToast({
       variant: 'pending',
-      title: decision === 'approve' ? 'Recommending to HOD...' : 'Recording rejection...',
+      title: decision === 'approve' ? 'Approving official OD...' : 'Recording rejection...',
       description: request.studentSnapshot.name,
     });
     try {
-      await reviewMutation.mutateAsync({
+      const updated = await reviewMutation.mutateAsync({
         requestId: request.id,
         decision,
         comments,
       });
       updateToast(toastId, {
         variant: 'success',
-        title: decision === 'approve' ? 'Forwarded to HOD' : 'Request declined',
-        description: `${request.studentSnapshot.name} · ${request.eventName}`,
+        title: decision === 'approve' ? 'OD Approved · Pass Issued' : 'Request declined',
+        description: updated.approvalRef
+          ? `${updated.approvalRef} · ${request.studentSnapshot.name}`
+          : `${request.studentSnapshot.name} · ${request.eventName}`,
       });
     } catch (err) {
       updateToast(toastId, {
@@ -229,7 +251,9 @@ export function FacultyDashboardPage() {
                 showStudent
                 onTrack={(r) => navigate(`/requests/${r.id}`)}
                 footerActions={
-                  req.status === 'pending_faculty' ? (
+                  req.status === 'pending_coordinator' ||
+                  req.status === 'pending_faculty' ||
+                  req.status === 'pending_hod' ? (
                     <>
                       <AnimatedButton
                         variant="danger"
@@ -245,7 +269,9 @@ export function FacultyDashboardPage() {
                         onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Recommend & Forward</span>
+                        <span>
+                          {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve OD'}
+                        </span>
                       </AnimatedButton>
                     </>
                   ) : undefined
@@ -261,24 +287,26 @@ export function FacultyDashboardPage() {
         onClose={() => setDialogTarget(null)}
         title={
           dialogTarget?.decision === 'approve'
-            ? 'Recommend & Forward to HOD'
+            ? 'Approve On-Duty Request'
             : 'Decline OD Application'
         }
         description={
           dialogTarget
-            ? `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.eventName}`
+            ? dialogTarget.request.odType === 'internal_department_work'
+              ? `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.workTitle ?? dialogTarget.request.eventName}. Confirm this departmental work is legitimate before issuing approval.`
+              : `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.eventName}`
             : ''
         }
         confirmLabel={
-          dialogTarget?.decision === 'approve' ? 'Forward to HOD' : 'Confirm Rejection'
+          dialogTarget?.decision === 'approve' ? 'Issue Official OD' : 'Confirm Rejection'
         }
         tone={dialogTarget?.decision === 'approve' ? 'approve' : 'reject'}
         requireReason={dialogTarget?.decision === 'reject'}
-        reasonLabel={dialogTarget?.decision === 'approve' ? 'Advisor Recommendation' : 'Rejection Reason'}
+        reasonLabel={dialogTarget?.decision === 'approve' ? 'Approval Comments' : 'Rejection Reason'}
         reasonPlaceholder={
           dialogTarget?.decision === 'approve'
-            ? 'Optional note for HOD (e.g. attendance standing, proof verified)...'
-            : 'Specify why this OD application cannot be recommended...'
+            ? 'Optional comment before issuing QR-verified OD pass...'
+            : 'Specify why this OD application cannot be approved...'
         }
         onConfirm={handleConfirmDecision}
       />

@@ -19,6 +19,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   institutionName: 'Alpha Group of Institutions',
   institutionSubtitle: 'Department of BCA · Digital OD Cell',
   requireHodApproval: true,
+  sportsRequireCoordinatorStage: false,
   maxUploadSizeMb: 5,
   maxOdDaysPerSemester: 12,
   permittedCategories: [

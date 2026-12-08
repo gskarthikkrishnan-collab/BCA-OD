@@ -34,7 +34,13 @@ export function HodDashboardPage() {
   } | null>(null);
 
   const pendingHod = useMemo(
-    () => requests.filter((r) => r.status === 'pending_hod'),
+    () =>
+      requests.filter(
+        (r) =>
+          r.status === 'pending_coordinator' ||
+          r.status === 'pending_faculty' ||
+          r.status === 'pending_hod',
+      ),
     [requests],
   );
   const approvedDept = useMemo(
@@ -62,6 +68,13 @@ export function HodDashboardPage() {
     return base.filter(
       (r) =>
         r.eventName.toLowerCase().includes(q) ||
+        (r.workTitle ?? '').toLowerCase().includes(q) ||
+        (r.activityName ?? '').toLowerCase().includes(q) ||
+        (r.sportName ?? '').toLowerCase().includes(q) ||
+        (r.representationLevel ?? '').toLowerCase().includes(q) ||
+        (r.internalWorkType ?? '').toLowerCase().includes(q) ||
+        (r.assignedFacultyName ?? '').toLowerCase().includes(q) ||
+        (r.sportsCoordinatorName ?? '').toLowerCase().includes(q) ||
         r.studentSnapshot.name.toLowerCase().includes(q) ||
         r.studentSnapshot.registerNumber.toLowerCase().includes(q),
     );
@@ -198,7 +211,7 @@ export function HodDashboardPage() {
         <EmptyState
           icon={ShieldCheck}
           title="No applications in this queue"
-          description="Faculty-recommended applications awaiting final departmental sign-off appear here."
+          description="Student On-Duty requests awaiting Faculty or HOD review appear here."
         />
       ) : (
         <motion.div
@@ -214,6 +227,8 @@ export function HodDashboardPage() {
                 showStudent
                 onTrack={(r) => navigate(`/requests/${r.id}`)}
                 footerActions={
+                  req.status === 'pending_coordinator' ||
+                  req.status === 'pending_faculty' ||
                   req.status === 'pending_hod' ? (
                     <>
                       <AnimatedButton
@@ -230,7 +245,9 @@ export function HodDashboardPage() {
                         onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Final Approve</span>
+                        <span>
+                          {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve OD'}
+                        </span>
                       </AnimatedButton>
                     </>
                   ) : undefined
@@ -246,12 +263,14 @@ export function HodDashboardPage() {
         onClose={() => setDialogTarget(null)}
         title={
           dialogTarget?.decision === 'approve'
-            ? 'Grant Final HOD Approval'
-            : 'Decline Application at HOD Stage'
+            ? 'Approve On-Duty Request'
+            : 'Decline Application'
         }
         description={
           dialogTarget
-            ? `${dialogTarget.request.studentSnapshot.name} · Recommended by ${dialogTarget.request.facultyApproverName ?? 'Class Advisor'}`
+            ? dialogTarget.request.odType === 'internal_department_work'
+              ? `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.workTitle ?? dialogTarget.request.eventName} (${dialogTarget.request.assignedFacultyName ?? 'BCA Faculty'})`
+              : `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.eventName}`
             : ''
         }
         confirmLabel={

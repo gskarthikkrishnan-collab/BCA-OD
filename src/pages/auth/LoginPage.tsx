@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, LogOut, QrCode, ShieldCheck } from 'lucide-react';
 import { useAuth, getHomePathForRole } from '@/contexts/AuthContext';
-import { useFacultyList } from '@/hooks/useAdminData';
+import { useStaffList } from '@/hooks/useAdminData';
 import { BCA_DEPARTMENT, BCA_DEPARTMENT_ID, BCA_YEARS } from '@/lib/seedData';
 import { ALLOWED_STUDENT_DOMAIN } from '@/lib/authPolicy';
 import { completeProfileSchema, type CompleteProfileFormValues } from '@/lib/validation';
@@ -12,6 +12,7 @@ import { SurfaceGlowCard } from '@/components/ui/SurfaceGlowCard';
 import { FormInput, FormSelect } from '@/components/ui/FormInput';
 import { MorphingButton, type MorphButtonStatus } from '@/components/ui/MorphingButton';
 import { AnimatedButton } from '@/components/ui/AnimatedButton';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { PageTransition } from '@/components/layout/PageTransition';
 import type { UserRole } from '@/types/domain';
@@ -67,7 +68,7 @@ export function LoginPage() {
     },
   });
 
-  const { data: facultyOptions = [] } = useFacultyList(BCA_DEPARTMENT_ID);
+  const { data: facultyOptions = [] } = useStaffList(BCA_DEPARTMENT_ID);
 
   useEffect(() => {
     if (user) {
@@ -137,9 +138,7 @@ export function LoginPage() {
     <PageTransition className="min-h-[100dvh] flex flex-col justify-between bg-[var(--bg-canvas)] px-4 py-4 sm:py-6">
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-ink)] text-xs font-bold">
-            OD
-          </div>
+          <BrandLogo className="h-10 w-10" />
           <div className="min-w-0">
             <p className="text-sm font-semibold tracking-tight text-[var(--text-primary)] truncate">
               Digital OD
@@ -257,14 +256,14 @@ export function LoginPage() {
                   </div>
 
                   <FormSelect
-                    label="Class Advisor"
-                    hint="Optional"
+                    label="Class Advisor / Mentor"
+                    hint="Optional (Faculty or HOD)"
                     {...profileForm.register('classAdvisorId')}
                   >
-                    <option value="">Any Department Faculty Advisor</option>
+                    <option value="">Any Department Faculty / HOD</option>
                     {facultyOptions.map((fac) => (
                       <option key={fac.uid} value={fac.uid}>
-                        {fac.name} ({fac.registerNumber})
+                        {fac.name} · {fac.role === 'hod' ? 'HOD' : 'Faculty'} ({fac.registerNumber ?? fac.email})
                       </option>
                     ))}
                   </FormSelect>

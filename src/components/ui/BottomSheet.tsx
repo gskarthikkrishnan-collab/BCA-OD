@@ -70,36 +70,44 @@ export function BottomSheet({
               filter: reducedMotion ? 'none' : 'blur(8px)',
             }}
             transition={SPRING_LIQUID}
-            className="liquid-glass-menu relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-t-[28px] md:rounded-[26px]"
+            className="relative z-10 flex w-full max-w-2xl max-h-[90dvh] flex-col overflow-hidden rounded-t-[28px] border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-[var(--shadow-float)] md:rounded-[26px]"
           >
-            {/* Mobile drag visual handle */}
-            <div className="flex justify-center pt-3 md:hidden" aria-hidden="true">
-              <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
-            </div>
-
-            <div className="sticky top-0 z-20 flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] bg-[var(--bg-card)]/95 px-4 py-3.5 backdrop-blur-sm sm:px-6 sm:py-4">
-              <div className="min-w-0">
-                {title && (
-                  <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
-                    {title}
-                  </h2>
-                )}
-                {subtitle && (
-                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{subtitle}</p>
-                )}
+            {/* Unified non-scrolling top bar (prevents scrollbar corner notch & sticky seams) */}
+            <div className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-card)]">
+              <div className="flex justify-center pt-2.5 pb-1 md:hidden" aria-hidden="true">
+                <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
               </div>
-              <motion.button
-                type="button"
-                onClick={onClose}
-                whileTap={{ scale: 0.9 }}
-                aria-label="Close sheet"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </motion.button>
+
+              <div className="flex items-start justify-between gap-4 px-4 pt-2 pb-3.5 sm:px-6 sm:py-4">
+                <div className="min-w-0">
+                  {title && (
+                    <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                      {title}
+                    </h2>
+                  )}
+                  {subtitle && (
+                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{subtitle}</p>
+                  )}
+                </div>
+                <motion.button
+                  type="button"
+                  onClick={onClose}
+                  whileTap={{ scale: 0.9 }}
+                  aria-label="Close sheet"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </motion.button>
+              </div>
             </div>
 
-            <div className="p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:p-6">{children}</div>
+            {/* Dedicated scrollable body below header */}
+            <div
+              data-sheet-scroll
+              className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:p-6"
+            >
+              {children}
+            </div>
           </motion.div>
         </div>
       )}

@@ -1,20 +1,58 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, ExternalLink, FileText, QrCode, Send } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FileText,
+  QrCode,
+  Send,
+  ShieldCheck,
+  Trophy,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { useApprovalHistory, useOdRequestDetail, useSubmitOdMutation } from '@/hooks/useOdRequests';
+import {
+  useApprovalHistory,
+  useOdRequestDetail,
+  useSubmitOdMutation,
+  useSubmitSportsCompletionMutation,
+  useVerifySportsCompletionMutation,
+} from '@/hooks/useOdRequests';
+import { useSystemSettings } from '@/hooks/useAdminData';
 import { dataRepository } from '@/services/dataRepository';
 import { getStatusMeta } from '@/lib/stateMachine';
-import { calculateOdDays, durationLabel, formatDateRange, formatDateTime } from '@/lib/utils';
+import { sportsLocationLabel } from '@/lib/sportsOptions';
+import {
+  SPORTS_RESULTS,
+  isInternalDepartmentWork,
+  isSportsOd,
+} from '@/lib/validation';
+import { calculateOdDays, cn, durationLabel, formatDateRange, formatDateTime } from '@/lib/utils';
 import { PageTransition } from '@/components/layout/PageTransition';
 import { SurfaceGlowCard } from '@/components/ui/SurfaceGlowCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ApprovalTimeline } from '@/components/od/ApprovalTimeline';
 import { AnimatedButton } from '@/components/ui/AnimatedButton';
+import { FileUpload } from '@/components/ui/FileUpload';
+import { FormInput } from '@/components/ui/FormInput';
 import { MorphingButton, type MorphButtonStatus } from '@/components/ui/MorphingButton';
 import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+import type {
+  AttachmentRecord,
+  CertificateAvailability,
+  SportsResultType,
+} from '@/types/domain';
+
+const SPORTS_COMPLETION_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: string }[] = [
+  { id: 'certificate', label: 'Participation Cert' },
+  { id: 'achievement', label: 'Achievement Cert' },
+  { id: 'evidence', label: 'Attendance Proof' },
+];
 
 export function OdTrackingPage() {
   const { id } = useParams<{ id: string }>();
@@ -23,8 +61,24 @@ export function OdTrackingPage() {
   const { showToast, updateToast } = useToast();
   const { data: request, isLoading } = useOdRequestDetail(id);
   const { data: history = [] } = useApprovalHistory(id);
+  const { data: settings } = useSystemSettings();
   const submitMutation = useSubmitOdMutation();
+  const completionMutation = useSubmitSportsCompletionMutation();
+  const verifyCompletionMutation = useVerifySportsCompletionMutation();
+
   const [downloadStatus, setDownloadStatus] = useState<MorphButtonStatus>('idle');
+  const [completionStatusBtn, setCompletionStatusBtn] = useState<MorphButtonStatus>('idle');
+
+  const [certAvailabilityChoice, setCertAvailabilityChoice] = useState<
+    CertificateAvailability | undefined
+  >(undefined);
+  const [sportsResultChoice, setSportsResultChoice] = useState<SportsResultType | undefined>(
+    undefined,
+  );
+  const [sportsResultDetail, setSportsResultDetail] = useState('');
+  const [completionNotes, setCompletionNotes] = useState('');
+  const [completionFiles, setCompletionFiles] = useState<AttachmentRecord[]>([]);
+  const [coordinatorReviewNote, setCoordinatorReviewNote] = useState('');
 
   if (isLoading) return <DashboardSkeleton />;
 
@@ -44,10 +98,27 @@ export function OdTrackingPage() {
   }
 
   const meta = getStatusMeta(request.status);
+  const isInternal = isInternalDepartmentWork(request);
+  const isSports = isSportsOd(request);
+  const displayTitle = isSports
+    ? (request.activityName ?? request.eventName)
+    : isInternal
+      ? (request.workTitle ?? request.eventName)
+      : request.eventName;
+  const displayCategory = isSports
+    ? (request.sportsActivityType ?? request.eventCategory)
+    : isInternal
+      ? (request.internalWorkType ?? request.eventCategory)
+      : request.eventCategory;
+
   const days = calculateOdDays(request.odStartDate, request.odEndDate, request.durationType);
   const isApproved = request.status === 'approved';
   const isRejected =
     request.status === 'rejected_by_faculty' || request.status === 'rejected_by_hod';
+
+  const effectiveCertAvail =
+    certAvailabilityChoice ??
+    (request.certificateAvailability === 'not_sure' ? 'yes' : request.certificateAvailability);
 
   const handleDownloadPdf = async () => {
     setDownloadStatus('loading');
@@ -82,24 +153,76 @@ export function OdTrackingPage() {
     try {
       await submitMutation.mutateAsync({
         draftId: request.id,
-        payload: {
-          eventName: request.eventName,
-          eventCategory: request.eventCategory,
-          organizer: request.organizer,
-          venue: request.venue,
-          eventStartDate: request.eventStartDate,
-          eventEndDate: request.eventEndDate,
-          startTime: request.startTime,
-          endTime: request.endTime,
-          description: request.description,
-          reason: request.reason,
-          odStartDate: request.odStartDate,
-          odEndDate: request.odEndDate,
-          durationType: request.durationType,
-          remarks: request.remarks,
-          attachments: request.attachments,
-          saveAsDraft: false,
-        },
+        payload: isInternal
+          ? {
+              odType: 'internal_department_work',
+              internalWorkType:
+                request.internalWorkType ?? 'Other Department Work',
+              workTitle: request.workTitle ?? request.eventName,
+              workDescription: request.workDescription ?? request.description,
+              assignedFacultyId: request.assignedFacultyId ?? '',
+              assignedFacultyName: request.assignedFacultyName,
+              workLocation: request.workLocation ?? request.venue,
+              odStartDate: request.odStartDate,
+              odEndDate: request.odEndDate,
+              startTime: request.startTime,
+              endTime: request.endTime,
+              durationType: request.durationType,
+              remarks: request.remarks,
+              saveAsDraft: false,
+            }
+          : isSports
+            ? {
+                odType: 'sports',
+                sportsActivityType: request.sportsActivityType ?? 'Sports Practice',
+                sportName: request.sportName ?? 'Sports',
+                activityName: request.activityName ?? request.eventName,
+                sportsLocationType: request.sportsLocationType ?? 'inside_practice',
+                organizerName: request.organizerName ?? request.organizer,
+                venue: request.venue,
+                eventStartDate: request.eventStartDate,
+                eventEndDate: request.eventEndDate,
+                startTime: request.startTime,
+                endTime: request.endTime,
+                odStartDate: request.odStartDate,
+                odEndDate: request.odEndDate,
+                durationType: request.durationType,
+                reason: request.reason,
+                participationType: request.participationType ?? 'individual',
+                teamName: request.teamName,
+                teamCaptain: request.teamCaptain,
+                teamCategory: request.teamCategory,
+                teamMemberIds: request.teamMemberIds,
+                representationLevel: request.representationLevel ?? 'College',
+                sportsCoordinatorId: request.sportsCoordinatorId ?? '',
+                sportsCoordinatorName: request.sportsCoordinatorName,
+                coachName: request.coachName,
+                organizingAuthority: request.organizingAuthority,
+                certificateAvailability: request.certificateAvailability,
+                remarks: request.remarks,
+                attachments: request.attachments,
+                saveAsDraft: false,
+              }
+            : {
+                odType: 'event_participation',
+                eventName: request.eventName,
+                eventCategory:
+                  request.eventCategory as import('@/types/domain').EventCategory,
+                organizer: request.organizer,
+                venue: request.venue,
+                eventStartDate: request.eventStartDate,
+                eventEndDate: request.eventEndDate,
+                startTime: request.startTime,
+                endTime: request.endTime,
+                description: request.description,
+                reason: request.reason,
+                odStartDate: request.odStartDate,
+                odEndDate: request.odEndDate,
+                durationType: request.durationType,
+                remarks: request.remarks,
+                attachments: request.attachments,
+                saveAsDraft: false,
+              },
       });
       updateToast(toastId, { variant: 'success', title: 'Draft submitted for review' });
     } catch (err) {
@@ -110,6 +233,74 @@ export function OdTrackingPage() {
       });
     }
   };
+
+  const handleSubmitCompletion = async () => {
+    if (!user) return;
+    setCompletionStatusBtn('loading');
+    const toastId = showToast({
+      variant: 'pending',
+      title: 'Submitting completion verification...',
+      description: displayTitle,
+    });
+    try {
+      await completionMutation.mutateAsync({
+        requestId: request.id,
+        certificateAvailability: effectiveCertAvail,
+        sportsResult: sportsResultChoice ?? request.sportsResult,
+        sportsResultDetail: sportsResultDetail.trim() || undefined,
+        completionNotes: completionNotes.trim() || undefined,
+        completionAttachments: completionFiles,
+      });
+      setCompletionStatusBtn('success');
+      updateToast(toastId, {
+        variant: 'success',
+        title: 'Completion proof submitted',
+        description: 'Sent to Sports Coordinator for verification.',
+      });
+    } catch (err) {
+      setCompletionStatusBtn('error');
+      updateToast(toastId, {
+        variant: 'error',
+        title: 'Completion submission failed',
+        description: err instanceof Error ? err.message : 'Unable to submit completion proof.',
+      });
+      setTimeout(() => setCompletionStatusBtn('idle'), 1400);
+    }
+  };
+
+  const handleVerifyCompletion = async (decision: 'verify' | 'request_update') => {
+    const toastId = showToast({
+      variant: 'pending',
+      title: decision === 'verify' ? 'Verifying participation...' : 'Requesting updated evidence...',
+    });
+    try {
+      await verifyCompletionMutation.mutateAsync({
+        requestId: request.id,
+        decision,
+        notes: coordinatorReviewNote.trim() || undefined,
+      });
+      updateToast(toastId, {
+        variant: 'success',
+        title: decision === 'verify' ? 'Participation Verified' : 'Update requested from student',
+      });
+      setCoordinatorReviewNote('');
+    } catch (err) {
+      updateToast(toastId, {
+        variant: 'error',
+        title: 'Action failed',
+        description: err instanceof Error ? err.message : 'Unable to update verification.',
+      });
+    }
+  };
+
+  const showSportsCompletionPanel =
+    isSports && isApproved && Boolean(request.completionVerificationRequired);
+  const canStudentSubmitCompletion =
+    user?.uid === request.studentId && request.completionStatus !== 'verified';
+  const canStaffVerifyCompletion =
+    (user?.role === 'faculty' || user?.role === 'hod') &&
+    user?.uid !== request.studentId &&
+    request.completionStatus !== 'verified';
 
   return (
     <PageTransition className="space-y-5">
@@ -122,7 +313,7 @@ export function OdTrackingPage() {
         <span>Back</span>
       </button>
 
-      {/* Main Status Card with Reference 2 aura */}
+      {/* Main Status Card */}
       <SurfaceGlowCard
         tone={isApproved ? 'approved' : isRejected ? 'rejected' : 'pending'}
         className="p-5 sm:p-6"
@@ -130,9 +321,26 @@ export function OdTrackingPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              {isInternal && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-pending)]">
+                  <Building2 className="h-3 w-3" />
+                  <span>Internal OD</span>
+                </span>
+              )}
+              {isSports && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-approved)]">
+                  <Trophy className="h-3 w-3" />
+                  <span>Sports OD</span>
+                </span>
+              )}
               <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                {request.eventCategory}
+                {displayCategory}
               </span>
+              {isSports && request.sportName && (
+                <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
+                  {request.sportName}
+                </span>
+              )}
               {request.approvalRef && (
                 <span className="font-mono text-xs font-medium text-[var(--text-primary)]">
                   {request.approvalRef}
@@ -140,7 +348,7 @@ export function OdTrackingPage() {
               )}
             </div>
             <h1 className="mt-2 text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {request.eventName}
+              {displayTitle}
             </h1>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">{meta.description}</p>
           </div>
@@ -156,9 +364,19 @@ export function OdTrackingPage() {
             </p>
           </div>
           <div>
-            <span className="text-[var(--text-secondary)]">Organizer & Venue</span>
+            <span className="text-[var(--text-secondary)]">
+              {isInternal
+                ? 'Assigned Faculty & Location'
+                : isSports
+                  ? 'Coordinator & Venue'
+                  : 'Organizer & Venue'}
+            </span>
             <p className="mt-0.5 font-medium text-[var(--text-primary)]">
-              {request.organizer} · {request.venue}
+              {isInternal
+                ? `${request.assignedFacultyName ?? 'BCA Faculty'} · ${request.workLocation ?? request.venue}`
+                : isSports
+                  ? `${request.sportsCoordinatorName ?? 'PED / Coordinator'} · ${request.venue}`
+                  : `${request.organizer} · ${request.venue}`}
             </p>
           </div>
           <div>
@@ -169,9 +387,13 @@ export function OdTrackingPage() {
             </p>
           </div>
           <div>
-            <span className="text-[var(--text-secondary)]">Duration & Schedule</span>
+            <span className="text-[var(--text-secondary)]">
+              {isSports && request.representationLevel ? 'Level & Duration' : 'Duration & Schedule'}
+            </span>
             <p className="mt-0.5 font-medium text-[var(--text-primary)]">
-              {durationLabel(request.durationType)} · {request.startTime}–{request.endTime}
+              {isSports && request.representationLevel
+                ? `${request.representationLevel} · ${durationLabel(request.durationType)}`
+                : `${durationLabel(request.durationType)} · ${request.startTime}–${request.endTime}`}
             </p>
           </div>
         </div>
@@ -180,7 +402,7 @@ export function OdTrackingPage() {
           <div className="mt-4 rounded-2xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] p-4 text-xs text-[var(--status-rejected)]">
             <p className="font-semibold">
               Declined during{' '}
-              {request.status === 'rejected_by_faculty' ? 'Faculty Advisor' : 'HOD'} review
+              {request.status === 'rejected_by_faculty' ? 'Staff' : 'HOD'} review
             </p>
             <p className="mt-1 leading-relaxed">{request.rejectionReason}</p>
           </div>
@@ -214,11 +436,240 @@ export function OdTrackingPage() {
           <div className="mt-5">
             <AnimatedButton variant="primary" onClick={handleSubmitDraft}>
               <Send className="h-4 w-4" />
-              <span>Submit Draft for Faculty Review</span>
+              <span>Submit Draft for Review</span>
             </AnimatedButton>
           </div>
         )}
       </SurfaceGlowCard>
+
+      {/* Post-Activity Sports Completion Verification Interface (Separated cleanly from OD Approval) */}
+      {showSportsCompletionPanel && (
+        <SurfaceGlowCard
+          tone={request.completionStatus === 'verified' ? 'approved' : 'pending'}
+          className="p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                {request.completionStatus === 'verified' ? (
+                  <CheckCircle2 className="h-4 w-4 text-[var(--status-approved)]" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4 text-[var(--status-pending)]" />
+                )}
+                <span>Post-Activity Completion Verification</span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {request.completionStatus === 'verified'
+                  ? `Verified by ${request.completionVerifiedByName ?? 'Sports Coordinator'}${
+                      request.sportsResult ? ` · Result: ${request.sportsResult}` : ''
+                    }`
+                  : request.completionStatus === 'submitted'
+                    ? 'Evidence submitted and awaiting Sports Coordinator / Faculty confirmation.'
+                    : 'Upload tournament participation proof or submit attendance verification details.'}
+              </p>
+            </div>
+            <span
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                request.completionStatus === 'verified'
+                  ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
+                  : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
+              )}
+            >
+              {request.completionStatus === 'verified'
+                ? 'Participation Verified'
+                : request.completionStatus === 'submitted'
+                  ? 'Awaiting Coordinator Verification'
+                  : 'Pending Completion'}
+            </span>
+          </div>
+
+          {request.completionAttachments && request.completionAttachments.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Submitted Completion Documents
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {request.completionAttachments.map((att) =>
+                  att.downloadUrl ? (
+                    <a
+                      key={att.id}
+                      href={att.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                      <span>{att.name}</span>
+                    </a>
+                  ) : (
+                    <span
+                      key={att.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                      {att.name}
+                    </span>
+                  ),
+                )}
+              </div>
+            </div>
+          )}
+
+          {request.completionNotes && (
+            <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)]">
+              <strong className="text-[var(--text-primary)]">Student Note: </strong>
+              {request.completionNotes}
+            </p>
+          )}
+
+          {request.completionReviewNotes && request.completionStatus !== 'verified' && (
+            <p className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] p-3 text-xs text-[var(--status-rejected)]">
+              <strong>Coordinator Review Note: </strong>
+              {request.completionReviewNotes}
+            </p>
+          )}
+
+          {canStudentSubmitCompletion && (
+            <div className="space-y-4 border-t border-[var(--border-hairline)] pt-4">
+              {request.certificateAvailability === 'not_sure' && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-[var(--text-primary)]">
+                    Did the organizer provide a participation certificate?
+                  </p>
+                  <div className="grid max-w-xs grid-cols-2 gap-2">
+                    {(['yes', 'no'] as const).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setCertAvailabilityChoice(opt)}
+                        className={cn(
+                          'rounded-xl border py-2 text-xs font-medium cursor-pointer',
+                          effectiveCertAvail === opt
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {opt === 'yes' ? 'Yes, Issued' : 'No Certificate'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={effectiveCertAvail ?? 'default'}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="space-y-3"
+                >
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {effectiveCertAvail === 'yes'
+                      ? 'Upload your official participation certificate (and optional achievement certificate).'
+                      : 'Upload alternative attendance proof or provide coordinator verification notes below.'}
+                  </p>
+                  <FileUpload
+                    studentId={user?.uid ?? 'student'}
+                    draftRequestId={`${request.id}_completion`}
+                    attachments={completionFiles}
+                    onChange={setCompletionFiles}
+                    maxSizeMb={settings?.maxUploadSizeMb ?? 5}
+                    categories={SPORTS_COMPLETION_DOC_CATEGORIES}
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Optional Result & Achievement Selection */}
+              <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
+                <p className="text-xs font-medium text-[var(--text-primary)]">
+                  Result Information <span className="text-[var(--text-tertiary)]">(Optional)</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SPORTS_RESULTS.map((resOpt) => {
+                    const active = sportsResultChoice === resOpt;
+                    return (
+                      <button
+                        key={resOpt}
+                        type="button"
+                        onClick={() =>
+                          setSportsResultChoice(active ? undefined : resOpt)
+                        }
+                        className={cn(
+                          'rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer transition-colors',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {resOpt}
+                      </button>
+                    );
+                  })}
+                </div>
+                {sportsResultChoice === 'Other result' && (
+                  <FormInput
+                    label="Result Detail"
+                    placeholder="e.g. Quarter-finalist / Best Bowler"
+                    value={sportsResultDetail}
+                    onChange={(e) => setSportsResultDetail(e.target.value)}
+                  />
+                )}
+                <p className="text-[11px] text-[var(--text-tertiary)]">
+                  Winning or an achievement certificate is not required to validate participation.
+                </p>
+              </div>
+
+              <FormInput
+                label="Completion / Attendance Note"
+                hint={effectiveCertAvail === 'no' ? 'Required if no file uploaded' : 'Optional'}
+                placeholder="Match attendance details, coordinator presence, or remarks..."
+                value={completionNotes}
+                onChange={(e) => setCompletionNotes(e.target.value)}
+              />
+
+              <div className="sm:w-64">
+                <MorphingButton
+                  status={completionStatusBtn}
+                  idleLabel="Submit Completion Evidence"
+                  loadingLabel="Submitting..."
+                  successLabel="Evidence Submitted"
+                  onClick={handleSubmitCompletion}
+                />
+              </div>
+            </div>
+          )}
+
+          {canStaffVerifyCompletion && (
+            <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
+              <FormInput
+                label="Coordinator Verification Note"
+                hint="Required if requesting an update"
+                placeholder="Confirm attendance / certificate authenticity..."
+                value={coordinatorReviewNote}
+                onChange={(e) => setCoordinatorReviewNote(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-2">
+                <AnimatedButton
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleVerifyCompletion('verify')}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Verify Participation</span>
+                </AnimatedButton>
+                <AnimatedButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleVerifyCompletion('request_update')}
+                >
+                  <span>Request Updated Proof</span>
+                </AnimatedButton>
+              </div>
+            </div>
+          )}
+        </SurfaceGlowCard>
+      )}
 
       {/* Two Column Details + Timeline */}
       <div className="grid gap-4 md:grid-cols-12">
@@ -232,16 +683,68 @@ export function OdTrackingPage() {
         <SurfaceGlowCard className="p-5 md:col-span-6 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Application Details
+              {isSports
+                ? 'Sports Participation Details'
+                : isInternal
+                  ? 'Department Work Details'
+                  : 'Application Details'}
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              <strong className="text-[var(--text-primary)]">Reason: </strong>
-              {request.reason}
-            </p>
-            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              <strong className="text-[var(--text-primary)]">Event Overview: </strong>
-              {request.description}
-            </p>
+            {isInternal ? (
+              <>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Work Description: </strong>
+                  {request.workDescription ?? request.description}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Work Location: </strong>
+                  {request.workLocation ?? request.venue}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Assigned Faculty: </strong>
+                  {request.assignedFacultyName ?? 'BCA Faculty'}
+                </p>
+              </>
+            ) : isSports ? (
+              <>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Location Type: </strong>
+                  {sportsLocationLabel(request.sportsLocationType)}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Participation: </strong>
+                  {request.participationType === 'team'
+                    ? `Team (${request.teamName ?? 'College Team'} · Captain: ${request.teamCaptain ?? '—'})`
+                    : 'Individual'}{' '}
+                  · {request.representationLevel ?? 'College'}
+                </p>
+                {request.teamMemberIds && request.teamMemberIds.length > 0 && (
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    <strong className="text-[var(--text-primary)]">Team Members: </strong>
+                    {request.teamMemberIds.join(', ')}
+                  </p>
+                )}
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Organizer: </strong>
+                  {request.organizerName ?? request.organizer}
+                  {request.coachName ? ` · Coach: ${request.coachName}` : ''}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Purpose: </strong>
+                  {request.reason}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Reason: </strong>
+                  {request.reason}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Event Overview: </strong>
+                  {request.description}
+                </p>
+              </>
+            )}
             {request.remarks && (
               <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
                 <strong className="text-[var(--text-primary)]">Remarks: </strong>
@@ -250,46 +753,54 @@ export function OdTrackingPage() {
             )}
           </div>
 
-          <div className="border-t border-[var(--border-hairline)] pt-4">
-            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-              Supporting Documents ({request.attachments.length})
-            </h3>
-            {request.attachments.length === 0 ? (
-              <p className="mt-1.5 text-xs text-[var(--text-tertiary)]">
-                No documents attached.
-              </p>
-            ) : (
-              <div className="mt-2 space-y-2">
-                {request.attachments.map((att) => (
-                  <div
-                    key={att.id}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-                      <span className="truncate font-medium text-[var(--text-primary)]">
-                        {att.name}
-                      </span>
+          {!isInternal && !(isSports && !request.completionVerificationRequired && request.attachments.length === 0) ? (
+            <div className="border-t border-[var(--border-hairline)] pt-4">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                Supporting Documents ({request.attachments.length})
+              </h3>
+              {request.attachments.length === 0 ? (
+                <p className="mt-1.5 text-xs text-[var(--text-tertiary)]">
+                  No pre-activity documents attached.
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {request.attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+                        <span className="truncate font-medium text-[var(--text-primary)]">
+                          {att.name}
+                        </span>
+                      </div>
+                      {att.downloadUrl ? (
+                        <a
+                          href={att.downloadUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-primary)] hover:underline"
+                        >
+                          <Download className="h-3 w-3" /> Open
+                        </a>
+                      ) : (
+                        <span className="text-[11px] capitalize text-[var(--text-tertiary)]">
+                          {att.type}
+                        </span>
+                      )}
                     </div>
-                    {att.downloadUrl ? (
-                      <a
-                        href={att.downloadUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-primary)] hover:underline"
-                      >
-                        <Download className="h-3 w-3" /> Open
-                      </a>
-                    ) : (
-                      <span className="text-[11px] capitalize text-[var(--text-tertiary)]">
-                        {att.type}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="border-t border-[var(--border-hairline)] pt-4">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Documentation: <strong className="text-[var(--text-primary)]">Proof not required</strong>
+              </p>
+            </div>
+          )}
 
           {history.length > 0 && (
             <div className="border-t border-[var(--border-hairline)] pt-4">
@@ -301,7 +812,7 @@ export function OdTrackingPage() {
                   <div key={h.id} className="flex items-center justify-between text-[11px]">
                     <span className="text-[var(--text-secondary)]">
                       <strong className="text-[var(--text-primary)]">{h.reviewerName}</strong> ·{' '}
-                      {h.action}
+                      {h.action.replace('_', ' ')}
                     </span>
                     <span className="text-[var(--text-tertiary)]">
                       {formatDateTime(h.timestamp)}

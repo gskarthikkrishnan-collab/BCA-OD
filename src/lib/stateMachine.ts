@@ -1,16 +1,26 @@
 import type { OdRequest, OdStatus, UserProfile } from '@/types/domain';
 
 export const ALLOWED_TRANSITIONS: Record<OdStatus, readonly OdStatus[]> = {
-  draft: ['pending_faculty'],
-  pending_faculty: ['pending_hod', 'rejected_by_faculty'],
-  pending_hod: ['approved', 'rejected_by_hod'],
+  draft: ['pending_faculty', 'pending_coordinator'],
+  pending_coordinator: ['pending_faculty', 'pending_hod', 'approved', 'rejected_by_faculty', 'rejected_by_hod'],
+  pending_faculty: ['approved', 'rejected_by_faculty', 'rejected_by_hod', 'pending_hod'],
+  pending_hod: ['approved', 'rejected_by_hod', 'rejected_by_faculty'],
   approved: [],
   rejected_by_faculty: [],
   rejected_by_hod: [],
 } as const;
 
 export interface TransitionAuthorizationInput {
-  request: Pick<OdRequest, 'studentId' | 'departmentId' | 'status' | 'studentSnapshot'>;
+  request: Pick<
+    OdRequest,
+    | 'studentId'
+    | 'departmentId'
+    | 'status'
+    | 'studentSnapshot'
+    | 'odType'
+    | 'assignedFacultyId'
+    | 'sportsCoordinatorId'
+  >;
   actor: Pick<UserProfile, 'uid' | 'role' | 'departmentId' | 'isActive'>;
   nextStatus: OdStatus;
   rejectionReason?: string;
@@ -37,7 +47,10 @@ export function assertTransitionAuthorized({
   rejectionReason,
 }: TransitionAuthorizationInput): void {
   if (!actor.isActive) {
-    throw new ApprovalStateError('ACCOUNT_INACTIVE', 'Your account is inactive and cannot perform workflow actions.');
+    throw new ApprovalStateError(
+      'ACCOUNT_INACTIVE',
+      'Your account is inactive and cannot perform workflow actions.',
+    );
   }
 
   if (!isValidStatusTransition(request.status, nextStatus)) {
@@ -47,8 +60,11 @@ export function assertTransitionAuthorized({
     );
   }
 
-  // Submitting draft -> pending_faculty
-  if (request.status === 'draft' && nextStatus === 'pending_faculty') {
+  // Submitting draft -> pending_faculty / pending_coordinator
+  if (
+    request.status === 'draft' &&
+    (nextStatus === 'pending_faculty' || nextStatus === 'pending_coordinator')
+  ) {
     if (actor.uid !== request.studentId) {
       throw new ApprovalStateError('FORBIDDEN_SUBMIT', 'Only the owning student can submit this draft.');
     }
@@ -74,28 +90,57 @@ export function assertTransitionAuthorized({
     );
   }
 
-  // Faculty review stage
-  if (request.status === 'pending_faculty') {
-    const assignedAdvisorId = request.studentSnapshot.classAdvisorId;
-    const isAssignedFaculty =
-      actor.role === 'faculty' &&
-      (assignedAdvisorId ? actor.uid === assignedAdvisorId : actor.departmentId === request.departmentId);
-    if (!isAssignedFaculty) {
+  // Coordinator verification stage (when multi-stage Sports workflow is configured)
+  if (request.status === 'pending_coordinator') {
+    const isCoordinator =
+      (actor.role === 'faculty' || actor.role === 'hod') &&
+      actor.departmentId === request.departmentId &&
+      (!request.sportsCoordinatorId || actor.uid === request.sportsCoordinatorId);
+    const isDeptHod = actor.role === 'hod' && actor.departmentId === request.departmentId;
+
+    if (!isCoordinator && !isDeptHod) {
       throw new ApprovalStateError(
-        'FORBIDDEN_FACULTY_REVIEW',
-        'Only the assigned class advisor may review this request at the faculty stage.',
+        'FORBIDDEN_REVIEW',
+        'Only the assigned Sports Coordinator or HOD may verify this Sports OD stage.',
       );
     }
     return;
   }
 
-  // HOD review stage
-  if (request.status === 'pending_hod') {
-    const isDepartmentHod = actor.role === 'hod' && actor.departmentId === request.departmentId;
-    if (!isDepartmentHod) {
+  // Standard single-approval review:
+  // - Internal Department Work: assignedFacultyId OR HOD
+  // - Sports OD: assigned sportsCoordinatorId OR assigned classAdvisorId OR HOD
+  // - Event Participation OD: assigned classAdvisorId OR HOD
+  if (request.status === 'pending_faculty' || request.status === 'pending_hod') {
+    const isInternal = request.odType === 'internal_department_work';
+    const isSports = request.odType === 'sports';
+    const advisorId = request.studentSnapshot.classAdvisorId;
+
+    let isAuthorizedFaculty = false;
+    if (actor.role === 'faculty' && actor.departmentId === request.departmentId) {
+      if (isInternal) {
+        isAuthorizedFaculty = Boolean(request.assignedFacultyId) && actor.uid === request.assignedFacultyId;
+      } else if (isSports) {
+        isAuthorizedFaculty =
+          (Boolean(request.sportsCoordinatorId) && actor.uid === request.sportsCoordinatorId) ||
+          !advisorId ||
+          actor.uid === advisorId;
+      } else {
+        isAuthorizedFaculty = !advisorId || actor.uid === advisorId;
+      }
+    }
+
+    const isAuthorizedHod =
+      actor.role === 'hod' && actor.departmentId === request.departmentId;
+
+    if (!isAuthorizedFaculty && !isAuthorizedHod) {
       throw new ApprovalStateError(
-        'FORBIDDEN_HOD_REVIEW',
-        'Only the authorized Head of Department may grant final approval for this department.',
+        'FORBIDDEN_REVIEW',
+        isInternal
+          ? 'Only the assigned department Faculty member or HOD may review this Internal OD request.'
+          : isSports
+            ? 'Only the assigned Sports Coordinator, Class Advisor, or HOD may review this Sports OD request.'
+            : 'Only an authorized department Faculty member or HOD may review this request.',
       );
     }
   }
@@ -117,19 +162,20 @@ export function getStatusMeta(status: OdStatus): StatusMetadata {
         tone: 'neutral',
         description: 'Saved locally or pending submission by student.',
       };
-    case 'pending_faculty':
+    case 'pending_coordinator':
       return {
-        label: 'Pending Faculty',
-        shortLabel: 'Faculty',
+        label: 'Coordinator Verification',
+        shortLabel: 'Coordinator',
         tone: 'pending',
-        description: 'Awaiting Class Advisor verification and recommendation.',
+        description: 'Awaiting Sports Coordinator / PED verification.',
       };
+    case 'pending_faculty':
     case 'pending_hod':
       return {
-        label: 'Pending HOD',
-        shortLabel: 'HOD Review',
+        label: 'Pending Review',
+        shortLabel: 'Pending',
         tone: 'pending',
-        description: 'Faculty recommended. Awaiting final HOD sign-off.',
+        description: 'Awaiting approval from Faculty / Staff or HOD.',
       };
     case 'approved':
       return {
@@ -140,17 +186,17 @@ export function getStatusMeta(status: OdStatus): StatusMetadata {
       };
     case 'rejected_by_faculty':
       return {
-        label: 'Rejected (Faculty)',
+        label: 'Rejected (Staff)',
         shortLabel: 'Rejected',
         tone: 'rejected',
-        description: 'Declined at Class Advisor review.',
+        description: 'Declined during Faculty / Staff review.',
       };
     case 'rejected_by_hod':
       return {
         label: 'Rejected (HOD)',
         shortLabel: 'Rejected',
         tone: 'rejected',
-        description: 'Declined at Head of Department review.',
+        description: 'Declined during Head of Department review.',
       };
   }
 }

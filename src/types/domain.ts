@@ -2,11 +2,63 @@ export type UserRole = 'student' | 'faculty' | 'hod';
 
 export type OdStatus =
   | 'draft'
+  | 'pending_coordinator'
   | 'pending_faculty'
   | 'pending_hod'
   | 'approved'
   | 'rejected_by_faculty'
   | 'rejected_by_hod';
+
+export type OdType = 'event_participation' | 'internal_department_work' | 'sports';
+
+export type InternalWorkType =
+  | 'Event Coordination'
+  | 'Technical Work'
+  | 'Lab Work'
+  | 'Department Volunteering'
+  | 'Documentation Work'
+  | 'Event Preparation'
+  | 'Faculty-Assigned Work'
+  | 'Other Department Work';
+
+export type SportsActivityType =
+  | 'Sports Practice'
+  | 'Sports Training / Coaching'
+  | 'Inter-College Tournament'
+  | 'Intra-College Sports'
+  | 'District / State / National Tournament'
+  | 'Athletics / Sports Meet'
+  | 'Sports Selection / Trials'
+  | 'Other Sports Activity';
+
+export type SportsLocationType =
+  | 'inside_practice'
+  | 'inside_event'
+  | 'outside_practice'
+  | 'outside_tournament';
+
+export type RepresentationLevel =
+  | 'Department'
+  | 'College'
+  | 'Inter-College'
+  | 'University'
+  | 'District'
+  | 'State'
+  | 'National'
+  | 'Other';
+
+export type ParticipationType = 'individual' | 'team';
+
+export type CertificateAvailability = 'yes' | 'no' | 'not_sure';
+
+export type SportsResultType =
+  | 'Participated'
+  | 'Qualified'
+  | 'Winner'
+  | 'Runner-up'
+  | 'Other result';
+
+export type CompletionStatus = 'not_required' | 'pending' | 'submitted' | 'verified';
 
 export type DurationType = 'full_day' | 'half_day_morning' | 'half_day_afternoon' | 'multi_day';
 
@@ -74,7 +126,7 @@ export interface StudentSnapshot {
 export interface AttachmentRecord {
   id: string;
   name: string;
-  type: 'invitation' | 'registration' | 'other';
+  type: 'invitation' | 'registration' | 'certificate' | 'achievement' | 'evidence' | 'other';
   mimeType: string;
   sizeBytes: number;
   storagePath: string;
@@ -90,8 +142,53 @@ export interface OdRequest {
   studentId: string;
   studentSnapshot: StudentSnapshot;
   departmentId: string;
+
+  /** Distinguishes Event Participation, Internal Department Work, and Sports OD */
+  odType?: OdType;
+
+  /** Internal Department Work OD metadata */
+  internalWorkType?: InternalWorkType;
+  workTitle?: string;
+  workDescription?: string;
+  assignedFacultyId?: string;
+  assignedFacultyName?: string;
+  workLocation?: string;
+
+  /** Sports OD metadata */
+  sportsActivityType?: SportsActivityType;
+  sportName?: string;
+  activityName?: string;
+  sportsLocationType?: SportsLocationType;
+  representationLevel?: RepresentationLevel;
+  participationType?: ParticipationType;
+  teamName?: string;
+  teamCaptain?: string;
+  teamCategory?: string;
+  teamMemberIds?: string[];
+  sportsCoordinatorId?: string;
+  sportsCoordinatorName?: string;
+  coachName?: string;
+  organizerName?: string;
+  organizingAuthority?: string;
+  certificateAvailability?: CertificateAvailability;
+  sportsResult?: SportsResultType;
+  sportsResultDetail?: string;
+
+  /** Completion verification metadata (post-activity for Sports & External Events) */
+  proofRequired?: boolean;
+  completionVerificationRequired?: boolean;
+  completionStatus?: CompletionStatus;
+  completionAttachments?: AttachmentRecord[];
+  completionNotes?: string;
+  completionSubmittedAt?: string;
+  completionVerifiedBy?: string;
+  completionVerifiedByName?: string;
+  completionVerifiedAt?: string;
+  completionReviewNotes?: string;
+
+  /** Shared / Event Participation OD metadata */
   eventName: string;
-  eventCategory: EventCategory;
+  eventCategory: EventCategory | InternalWorkType | SportsActivityType;
   organizer: string;
   venue: string;
   eventStartDate: string;
@@ -107,6 +204,10 @@ export interface OdRequest {
   attachments: AttachmentRecord[];
   attachmentPaths: string[];
   status: OdStatus;
+  coordinatorVerifiedBy?: string;
+  coordinatorVerifiedByName?: string;
+  coordinatorVerifiedAt?: string;
+  coordinatorComments?: string;
   facultyApproverId?: string;
   facultyApproverName?: string;
   hodApproverId?: string;
@@ -129,7 +230,15 @@ export interface ApprovalHistoryEntry {
   reviewerId: string;
   reviewerName: string;
   reviewerRole: UserRole;
-  action: 'submitted' | 'approved' | 'rejected' | 'updated' | 'draft_saved';
+  action:
+    | 'submitted'
+    | 'approved'
+    | 'rejected'
+    | 'updated'
+    | 'draft_saved'
+    | 'coordinator_verified'
+    | 'completion_submitted'
+    | 'completion_verified';
   previousStatus: OdStatus | null;
   newStatus: OdStatus;
   comments?: string;
@@ -151,6 +260,7 @@ export interface SystemSettings {
   institutionName: string;
   institutionSubtitle: string;
   requireHodApproval: boolean;
+  sportsRequireCoordinatorStage?: boolean;
   maxUploadSizeMb: number;
   maxOdDaysPerSemester: number;
   permittedCategories: EventCategory[];
@@ -164,6 +274,9 @@ export interface PublicVerificationResult {
   requestId?: string;
   approvalRef: string;
   status: OdStatus;
+  odType?: OdType;
+  sportName?: string;
+  representationLevel?: RepresentationLevel;
   studentMaskedName: string;
   studentFullName?: string;
   registerNumber: string;
@@ -178,7 +291,8 @@ export interface PublicVerificationResult {
   institutionName: string;
 }
 
-export interface NewOdFormPayload {
+export interface EventParticipationFormPayload {
+  odType?: 'event_participation';
   eventName: string;
   eventCategory: EventCategory;
   organizer: string;
@@ -196,3 +310,57 @@ export interface NewOdFormPayload {
   attachments: AttachmentRecord[];
   saveAsDraft?: boolean;
 }
+
+export interface InternalWorkFormPayload {
+  odType: 'internal_department_work';
+  internalWorkType: InternalWorkType;
+  workTitle: string;
+  workDescription: string;
+  assignedFacultyId: string;
+  assignedFacultyName?: string;
+  workLocation: string;
+  odStartDate: string;
+  odEndDate: string;
+  startTime: string;
+  endTime: string;
+  durationType: DurationType;
+  remarks?: string;
+  saveAsDraft?: boolean;
+}
+
+export interface SportsFormPayload {
+  odType: 'sports';
+  sportsActivityType: SportsActivityType;
+  sportName: string;
+  activityName: string;
+  sportsLocationType: SportsLocationType;
+  organizerName: string;
+  venue: string;
+  eventStartDate: string;
+  eventEndDate: string;
+  startTime: string;
+  endTime: string;
+  odStartDate: string;
+  odEndDate: string;
+  durationType: DurationType;
+  reason: string;
+  participationType: ParticipationType;
+  teamName?: string;
+  teamCaptain?: string;
+  teamCategory?: string;
+  teamMemberIds?: string[];
+  representationLevel: RepresentationLevel;
+  sportsCoordinatorId: string;
+  sportsCoordinatorName?: string;
+  coachName?: string;
+  organizingAuthority?: string;
+  certificateAvailability?: CertificateAvailability;
+  remarks?: string;
+  attachments: AttachmentRecord[];
+  saveAsDraft?: boolean;
+}
+
+export type NewOdFormPayload =
+  | EventParticipationFormPayload
+  | InternalWorkFormPayload
+  | SportsFormPayload;

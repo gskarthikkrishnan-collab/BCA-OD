@@ -1,6 +1,5 @@
-import { isFirebaseConfigured, useCloudFunctions } from './firebase/config';
+import { isFirebaseConfigured } from './firebase/config';
 import {
-  firebaseGenerateOdPdfUrl,
   firebaseGetApprovalHistory,
   firebaseGetOdRequest,
   firebaseGetSystemSettings,
@@ -8,10 +7,13 @@ import {
   firebaseListFaculty,
   firebaseListNotifications,
   firebaseListOdRequests,
+  firebaseListStaff,
   firebaseMarkNotificationRead,
   firebaseReviewOdRequest,
   firebaseSubmitOdRequest,
+  firebaseSubmitSportsCompletion,
   firebaseVerifyOdRef,
+  firebaseVerifySportsCompletion,
 } from './firebase/odService';
 import { uploadDocumentToCloudinary } from './cloudinary/uploadService';
 import { buildClientPreviewOdPdf, triggerPdfDownload } from '@/lib/pdfDocument';
@@ -19,10 +21,12 @@ import type {
   AppNotification,
   ApprovalHistoryEntry,
   AttachmentRecord,
+  CertificateAvailability,
   Department,
   NewOdFormPayload,
   OdRequest,
   PublicVerificationResult,
+  SportsResultType,
   SystemSettings,
   UserProfile,
 } from '@/types/domain';
@@ -44,9 +48,12 @@ export const dataRepository = {
     return firebaseGetOdRequest(id);
   },
 
-  async getApprovalHistory(requestId: string): Promise<ApprovalHistoryEntry[]> {
+  async getApprovalHistory(
+    requestId: string,
+    user?: UserProfile | null,
+  ): Promise<ApprovalHistoryEntry[]> {
     assertFirebaseReady();
-    return firebaseGetApprovalHistory(requestId);
+    return firebaseGetApprovalHistory(requestId, user);
   },
 
   async uploadAttachment(
@@ -86,27 +93,37 @@ export const dataRepository = {
     return firebaseReviewOdRequest(actor, { requestId, decision, comments });
   },
 
+  async submitSportsCompletion(
+    user: UserProfile,
+    input: {
+      requestId: string;
+      certificateAvailability?: CertificateAvailability;
+      sportsResult?: SportsResultType;
+      sportsResultDetail?: string;
+      completionNotes?: string;
+      completionAttachments: AttachmentRecord[];
+    },
+  ): Promise<OdRequest> {
+    assertFirebaseReady();
+    return firebaseSubmitSportsCompletion(user, input);
+  },
+
+  async verifySportsCompletion(
+    actor: UserProfile,
+    input: {
+      requestId: string;
+      decision: 'verify' | 'request_update';
+      notes?: string;
+    },
+  ): Promise<OdRequest> {
+    assertFirebaseReady();
+    return firebaseVerifySportsCompletion(actor, input);
+  },
+
   async downloadApprovedOdPdf(request: OdRequest): Promise<void> {
     assertFirebaseReady();
     if (request.status !== 'approved') {
       throw new Error('Official OD PDF is only available once HOD approval is complete.');
-    }
-
-    if (useCloudFunctions) {
-      const res = await firebaseGenerateOdPdfUrl(request.id);
-      if (res.downloadUrl) {
-        window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
-        return;
-      }
-      if (res.base64Pdf) {
-        const binary = atob(res.base64Pdf);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        triggerPdfDownload(bytes, `${request.approvalRef ?? request.id}.pdf`);
-        return;
-      }
     }
 
     const settings = await firebaseGetSystemSettings();
@@ -148,6 +165,11 @@ export const dataRepository = {
   async listFaculty(departmentId?: string): Promise<UserProfile[]> {
     assertFirebaseReady();
     return firebaseListFaculty(departmentId);
+  },
+
+  async listStaff(departmentId?: string): Promise<UserProfile[]> {
+    assertFirebaseReady();
+    return firebaseListStaff(departmentId);
   },
 
   async getSystemSettings(): Promise<SystemSettings> {

@@ -217,13 +217,34 @@ export function VerifyOdPage() {
                 </span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-[var(--text-secondary)]">Event</span>
+                <span className="text-[var(--text-secondary)]">
+                  {result.odType === 'sports'
+                    ? 'Sports Activity'
+                    : result.odType === 'internal_department_work'
+                      ? 'Internal Work'
+                      : 'Event'}
+                </span>
                 <span className="text-right font-medium text-[var(--text-primary)]">
                   {result.eventName}
+                  {result.sportName ? ` (${result.sportName})` : ''}
                 </span>
               </div>
+              {result.representationLevel && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[var(--text-secondary)]">Representation</span>
+                  <span className="text-right font-medium text-[var(--text-primary)]">
+                    {result.representationLevel}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between gap-4">
-                <span className="text-[var(--text-secondary)]">Organizer</span>
+                <span className="text-[var(--text-secondary)]">
+                  {result.odType === 'sports'
+                    ? 'Organizer / Club'
+                    : result.odType === 'internal_department_work'
+                      ? 'Assignment'
+                      : 'Organizer'}
+                </span>
                 <span className="text-right font-medium text-[var(--text-primary)]">
                   {result.organizer}
                 </span>

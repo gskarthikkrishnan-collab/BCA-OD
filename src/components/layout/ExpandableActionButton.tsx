@@ -26,30 +26,28 @@ export function ExpandableActionButton({
       type="button"
       onClick={onClick}
       whileHover={reducedMotion ? undefined : { scale: 1.06 }}
-      whileTap={reducedMotion ? undefined : { scale: 0.90 }}
-      animate={{
-        scale: isOpen ? 1.03 : 1,
-      }}
+      whileTap={reducedMotion ? undefined : { scale: 0.9 }}
+      animate={{ scale: isOpen ? 1.04 : 1 }}
       transition={SPRING_LIQUID}
       aria-label={isOpen ? 'Close New OD menu' : 'Create New OD Request'}
       aria-expanded={isOpen}
       className={cn(
-        'liquid-glass-fab relative inline-flex shrink-0 items-center justify-center rounded-full cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/40',
-        showLabelOnDesktop ? 'h-11 px-4 gap-2 text-xs font-semibold' : 'h-12 w-12',
+        'relative inline-flex shrink-0 items-center justify-center rounded-full cursor-pointer select-none transition-colors duration-250 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]/40',
+        isOpen ? 'liquid-glass-fab-open' : 'liquid-glass-fab',
+        showLabelOnDesktop ? 'h-11 px-4 gap-2 text-xs font-semibold' : 'h-[52px] w-[52px]',
         className,
       )}
     >
-      {/* Liquid ripple ring when toggled */}
       <AnimatePresence>
         {isOpen && !reducedMotion && (
           <motion.span
             key="liquid-pulse"
             initial={{ scale: 0.72, opacity: 0.55 }}
-            animate={{ scale: 1.45, opacity: 0 }}
+            animate={{ scale: 1.5, opacity: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-full border border-[var(--text-primary)]/25"
+            className="pointer-events-none absolute inset-0 rounded-full border border-white/40"
           />
         )}
       </AnimatePresence>

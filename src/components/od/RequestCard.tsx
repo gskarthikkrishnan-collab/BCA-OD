@@ -1,19 +1,31 @@
 import { useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Calendar, ChevronDown, Download, MapPin, ArrowUpRight, FileText } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Building2,
+  Calendar,
+  ChevronDown,
+  Download,
+  FileText,
+  MapPin,
+  Trophy,
+  UserCheck,
+} from 'lucide-react';
 import { SurfaceGlowCard, type GlowTone } from '@/components/ui/SurfaceGlowCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ApprovalTimeline } from './ApprovalTimeline';
 import { AnimatedButton } from '@/components/ui/AnimatedButton';
+import { sportsLocationLabel } from '@/lib/sportsOptions';
+import { isInternalDepartmentWork, isSportsOd } from '@/lib/validation';
 import {
   calculateOdDays,
+  cn,
   durationLabel,
   formatDateRange,
   formatDateShort,
 } from '@/lib/utils';
 import { SPRING_GENTLE } from '@/lib/motion';
-import { cn } from '@/lib/utils';
-import type { OdRequest } from '@/types/domain';
+import type { CompletionStatus, OdRequest } from '@/types/domain';
 
 interface RequestCardProps {
   request: OdRequest;
@@ -27,8 +39,27 @@ interface RequestCardProps {
 function toneForStatus(status: OdRequest['status']): GlowTone {
   if (status === 'approved') return 'approved';
   if (status === 'rejected_by_faculty' || status === 'rejected_by_hod') return 'rejected';
-  if (status === 'pending_faculty' || status === 'pending_hod') return 'pending';
+  if (
+    status === 'pending_coordinator' ||
+    status === 'pending_faculty' ||
+    status === 'pending_hod'
+  ) {
+    return 'pending';
+  }
   return 'neutral';
+}
+
+function completionLabel(status?: CompletionStatus): string {
+  switch (status) {
+    case 'submitted':
+      return 'Evidence Submitted';
+    case 'verified':
+      return 'Participation Verified';
+    case 'pending':
+      return 'Completion Pending';
+    default:
+      return 'Completion Pending';
+  }
 }
 
 export function RequestCard({
@@ -41,17 +72,63 @@ export function RequestCard({
 }: RequestCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const days = calculateOdDays(request.odStartDate, request.odEndDate, request.durationType);
+  const isInternal = isInternalDepartmentWork(request);
+  const isSports = isSportsOd(request);
   const isRejected =
     request.status === 'rejected_by_faculty' || request.status === 'rejected_by_hod';
+
+  const displayTitle = isSports
+    ? (request.activityName ?? request.eventName)
+    : isInternal
+      ? (request.workTitle ?? request.eventName)
+      : request.eventName;
+
+  const displayCategory = isSports
+    ? (request.sportsActivityType ?? request.eventCategory)
+    : isInternal
+      ? (request.internalWorkType ?? request.eventCategory)
+      : request.eventCategory;
+
+  const displayFaculty = request.assignedFacultyName ?? 'BCA Faculty';
+  const displayCoordinator = request.sportsCoordinatorName ?? 'Sports Coordinator';
+  const displayLocation = isInternal ? (request.workLocation ?? request.venue) : request.venue;
+
+  const showCompletionPill =
+    isSports &&
+    request.status === 'approved' &&
+    Boolean(request.completionVerificationRequired) &&
+    request.completionStatus !== 'not_required';
 
   return (
     <SurfaceGlowCard tone={toneForStatus(request.status)} className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isInternal && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--status-pending)]">
+                <Building2 className="h-2.5 w-2.5" />
+                <span>Internal OD</span>
+              </span>
+            )}
+            {isSports && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--status-approved)]">
+                <Trophy className="h-2.5 w-2.5" />
+                <span>Sports OD</span>
+              </span>
+            )}
             <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-              {request.eventCategory}
+              {displayCategory}
             </span>
+            {isSports && request.sportName && (
+              <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
+                {request.sportName}
+              </span>
+            )}
+            {isSports && request.representationLevel && (
+              <span className="rounded-md bg-[var(--bg-inset)] border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                {request.representationLevel}
+              </span>
+            )}
             {request.approvalRef && (
               <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 {request.approvalRef}
@@ -59,35 +136,67 @@ export function RequestCard({
             )}
           </div>
           <h3 className="mt-1.5 truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {request.eventName}
+            {displayTitle}
           </h3>
           <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
             {showStudent
               ? `${request.studentSnapshot.name} · ${request.studentSnapshot.registerNumber} · ${request.studentSnapshot.departmentCode} Y${request.studentSnapshot.year}-${request.studentSnapshot.section}`
-              : `${request.organizer} · ${request.venue}`}
+              : isInternal
+                ? `Assigned by ${displayFaculty} · ${displayLocation}`
+                : isSports
+                  ? `${displayCoordinator} · ${displayLocation}`
+                  : `${request.organizer} · ${request.venue}`}
           </p>
         </div>
 
-        <StatusBadge status={request.status} />
+        <div className="flex flex-col items-end gap-1">
+          <StatusBadge status={request.status} />
+          {showCompletionPill && (
+            <span
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap',
+                request.completionStatus === 'verified'
+                  ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
+                  : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
+              )}
+            >
+              {completionLabel(request.completionStatus)}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Reference 2 inspired inset key-value details surface */}
-      <div className="mt-3.5 rounded-2xl border border-[var(--border-hairline)]/80 bg-[var(--bg-inset)] p-3.5 text-xs">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
-          <div className="flex items-center justify-between gap-2 sm:block">
+      {/* Inset key-value details surface */}
+      <div className="mt-3.5 rounded-2xl border border-[var(--border-hairline)]/80 bg-[var(--bg-inset)] px-3.5 py-2.5 sm:p-3.5 text-xs">
+        <div className="divide-y divide-[var(--border-hairline)]/50 sm:divide-y-0 sm:grid sm:grid-cols-3 sm:gap-2.5">
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-0 sm:block">
             <span className="text-[var(--text-secondary)] shrink-0">OD Period</span>
             <p className="mt-0 flex items-center gap-1.5 text-right font-medium text-[var(--text-primary)] sm:mt-0.5 sm:text-left">
               <Calendar className="h-3.5 w-3.5 text-[var(--text-secondary)] hidden sm:inline" />
               {formatDateRange(request.odStartDate, request.odEndDate)}
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 sm:block">
-            <span className="text-[var(--text-secondary)] shrink-0">Duration</span>
-            <p className="mt-0 text-right font-medium text-[var(--text-primary)] sm:mt-0.5 sm:text-left">
-              {durationLabel(request.durationType)} ({days} {days === 1 ? 'day' : 'days'})
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-0 sm:block">
+            <span className="text-[var(--text-secondary)] shrink-0">
+              {isInternal ? 'Assigned Faculty' : isSports ? 'Venue / Level' : 'Duration'}
+            </span>
+            <p className="mt-0 flex items-center justify-end gap-1.5 text-right font-medium text-[var(--text-primary)] sm:mt-0.5 sm:justify-start sm:text-left">
+              {isInternal ? (
+                <>
+                  <UserCheck className="h-3.5 w-3.5 text-[var(--text-secondary)] hidden sm:inline" />
+                  <span className="truncate">{displayFaculty}</span>
+                </>
+              ) : isSports ? (
+                <span className="truncate">
+                  {displayLocation}
+                  {request.representationLevel ? ` · ${request.representationLevel}` : ''}
+                </span>
+              ) : (
+                `${durationLabel(request.durationType)} (${days} ${days === 1 ? 'day' : 'days'})`
+              )}
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 sm:block">
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-0 sm:block">
             <span className="text-[var(--text-secondary)] shrink-0">Submitted</span>
             <p className="mt-0 text-right font-medium text-[var(--text-primary)] sm:mt-0.5 sm:text-left">
               {formatDateShort(request.submittedAt ?? request.createdAt)}
@@ -95,7 +204,7 @@ export function RequestCard({
           </div>
         </div>
 
-        <div className="mt-3 pt-3 border-t border-[var(--border-hairline)]/70">
+        <div className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)]/60">
           <ApprovalTimeline request={request} compact />
         </div>
       </div>
@@ -118,55 +227,136 @@ export function RequestCard({
             className="overflow-hidden"
           >
             <div className="mt-3 space-y-3 border-t border-[var(--border-hairline)] pt-3.5 text-xs">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <span className="text-[var(--text-secondary)]">Organizer & Venue</span>
-                  <p className="mt-0.5 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                    <MapPin className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                    {request.organizer}, {request.venue}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[var(--text-secondary)]">Event Schedule</span>
-                  <p className="mt-0.5 font-medium text-[var(--text-primary)]">
-                    {formatDateRange(request.eventStartDate, request.eventEndDate)} · {request.startTime}–{request.endTime}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-[var(--text-secondary)]">Reason for OD</span>
-                <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">{request.reason}</p>
-              </div>
-
-              {request.attachments.length > 0 && (
-                <div>
-                  <span className="text-[var(--text-secondary)]">Supporting Proofs</span>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {request.attachments.map((att) =>
-                      att.downloadUrl ? (
-                        <a
-                          key={att.id}
-                          href={att.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors"
-                        >
-                          <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
-                          <span>{att.name}</span>
-                        </a>
-                      ) : (
-                        <span
-                          key={att.id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
-                        >
-                          <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
-                          {att.name}
-                        </span>
-                      ),
-                    )}
+              {isInternal ? (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Work Location</span>
+                      <p className="mt-0.5 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        <MapPin className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                        {displayLocation}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Schedule &amp; Duration</span>
+                      <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                        {durationLabel(request.durationType)} ({days} {days === 1 ? 'day' : 'days'}) ·{' '}
+                        {request.startTime}–{request.endTime}
+                      </p>
+                    </div>
                   </div>
-                </div>
+
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Work Description</span>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {request.workDescription ?? request.description}
+                    </p>
+                  </div>
+
+                  <p className="text-[11px] font-medium text-[var(--text-tertiary)]">
+                    Proof not required
+                  </p>
+                </>
+              ) : isSports ? (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Location &amp; Category</span>
+                      <p className="mt-0.5 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        <MapPin className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                        {sportsLocationLabel(request.sportsLocationType)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Participation &amp; Authority</span>
+                      <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                        {request.participationType === 'team'
+                          ? `Team: ${request.teamName ?? 'College Team'}`
+                          : 'Individual'}{' '}
+                        · {displayCoordinator}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Purpose</span>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {request.reason}
+                    </p>
+                  </div>
+
+                  {!request.completionVerificationRequired && request.attachments.length === 0 ? (
+                    <p className="text-[11px] font-medium text-[var(--text-tertiary)]">
+                      Proof not required
+                    </p>
+                  ) : (
+                    request.completionVerificationRequired && (
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Completion status:{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {completionLabel(request.completionStatus)}
+                        </strong>
+                        {request.sportsResult ? ` · Result: ${request.sportsResult}` : ''}
+                      </p>
+                    )
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Organizer &amp; Venue</span>
+                      <p className="mt-0.5 flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                        <MapPin className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                        {request.organizer}, {request.venue}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Event Schedule</span>
+                      <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                        {formatDateRange(request.eventStartDate, request.eventEndDate)} ·{' '}
+                        {request.startTime}–{request.endTime}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Reason for OD</span>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {request.reason}
+                    </p>
+                  </div>
+
+                  {request.attachments.length > 0 && (
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Supporting Proofs</span>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {request.attachments.map((att) =>
+                          att.downloadUrl ? (
+                            <a
+                              key={att.id}
+                              href={att.downloadUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors"
+                            >
+                              <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
+                              <span>{att.name}</span>
+                            </a>
+                          ) : (
+                            <span
+                              key={att.id}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                            >
+                              <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
+                              {att.name}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </motion.div>

@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Search, FileText } from 'lucide-react';
+import { Search, FileText, Trophy } from 'lucide-react';
 import { useOdRequests } from '@/hooks/useOdRequests';
 import { useToast } from '@/contexts/ToastContext';
 import { dataRepository } from '@/services/dataRepository';
+import { getOdType } from '@/lib/validation';
 import { SPRING_SNAPPY, staggerContainer, staggerItem } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { PageTransition } from '@/components/layout/PageTransition';
 import { RequestCard } from '@/components/od/RequestCard';
 import { RequestListSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type { OdRequest } from '@/types/domain';
+import type { OdRequest, OdType } from '@/types/domain';
 
 type FilterTab = 'all' | 'pending' | 'approved' | 'rejected';
+type TypeFilter = 'all' | OdType;
 type SortKey = 'newest' | 'oldest' | 'event_date';
 
 const FILTER_TABS: { id: FilterTab; label: string }[] = [
@@ -23,11 +25,19 @@ const FILTER_TABS: { id: FilterTab; label: string }[] = [
   { id: 'rejected', label: 'Rejected' },
 ];
 
+const TYPE_FILTERS: { id: TypeFilter; label: string }[] = [
+  { id: 'all', label: 'All Categories' },
+  { id: 'event_participation', label: 'Events' },
+  { id: 'internal_department_work', label: 'Internal Work' },
+  { id: 'sports', label: 'Sports OD' },
+];
+
 export function MyRequestsPage() {
   const navigate = useNavigate();
   const { showToast, updateToast } = useToast();
   const { data: requests = [], isLoading } = useOdRequests();
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('newest');
 
@@ -35,8 +45,16 @@ export function MyRequestsPage() {
     const q = search.trim().toLowerCase();
     return requests
       .filter((req) => {
+        if (typeFilter !== 'all' && getOdType(req) !== typeFilter) {
+          return false;
+        }
         if (filter === 'pending') {
-          return req.status === 'pending_faculty' || req.status === 'pending_hod' || req.status === 'draft';
+          return (
+            req.status === 'pending_coordinator' ||
+            req.status === 'pending_faculty' ||
+            req.status === 'pending_hod' ||
+            req.status === 'draft'
+          );
         }
         if (filter === 'approved') return req.status === 'approved';
         if (filter === 'rejected') {
@@ -48,6 +66,14 @@ export function MyRequestsPage() {
         if (!q) return true;
         return (
           req.eventName.toLowerCase().includes(q) ||
+          (req.workTitle ?? '').toLowerCase().includes(q) ||
+          (req.activityName ?? '').toLowerCase().includes(q) ||
+          (req.sportName ?? '').toLowerCase().includes(q) ||
+          (req.representationLevel ?? '').toLowerCase().includes(q) ||
+          (req.teamName ?? '').toLowerCase().includes(q) ||
+          (req.internalWorkType ?? '').toLowerCase().includes(q) ||
+          (req.assignedFacultyName ?? '').toLowerCase().includes(q) ||
+          (req.sportsCoordinatorName ?? '').toLowerCase().includes(q) ||
           req.organizer.toLowerCase().includes(q) ||
           (req.approvalRef ?? '').toLowerCase().includes(q)
         );
@@ -57,7 +83,7 @@ export function MyRequestsPage() {
         if (sortBy === 'event_date') return b.eventStartDate.localeCompare(a.eventStartDate);
         return b.updatedAt.localeCompare(a.updatedAt);
       });
-  }, [requests, filter, search, sortBy]);
+  }, [requests, filter, typeFilter, search, sortBy]);
 
   const handleDownload = async (req: OdRequest) => {
     const toastId = showToast({
@@ -135,6 +161,19 @@ export function MyRequestsPage() {
           </div>
 
           <select
+            aria-label="Filter by OD category"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+            className="h-9 shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+          >
+            {TYPE_FILTERS.map((tf) => (
+              <option key={tf.id} value={tf.id}>
+                {tf.label}
+              </option>
+            ))}
+          </select>
+
+          <select
             aria-label="Sort requests"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
@@ -151,7 +190,7 @@ export function MyRequestsPage() {
         <RequestListSkeleton count={4} />
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon={FileText}
+          icon={typeFilter === 'sports' ? Trophy : FileText}
           title="No matching OD requests"
           description="Try clearing your search filter or tap the + button to create a new OD application."
         />

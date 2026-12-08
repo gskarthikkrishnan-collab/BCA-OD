@@ -19,4 +19,26 @@ describe('Digital OD PDF Generation', () => {
     expect(header).toBe('%PDF-');
     expect(bytes.byteLength).toBeGreaterThan(2000);
   });
+
+  it('generates valid PDF bytes for approved Internal Department Work OD with zero attachments', async () => {
+    const bytes = await buildClientPreviewOdPdf(
+      TEST_REQUESTS.internalApproved,
+      'Alpha Group of Institutions',
+      'https://digital-od.app',
+    );
+    const header = new TextDecoder().decode(bytes.slice(0, 5));
+    expect(header).toBe('%PDF-');
+    expect(bytes.byteLength).toBeGreaterThan(2000);
+  });
+
+  it('generates valid PDF bytes with QR for approved Sports OD', async () => {
+    const bytes = await buildClientPreviewOdPdf(
+      TEST_REQUESTS.sportsOutsideApproved,
+      'Alpha Group of Institutions',
+      'https://digital-od.app',
+    );
+    const header = new TextDecoder().decode(bytes.slice(0, 5));
+    expect(header).toBe('%PDF-');
+    expect(bytes.byteLength).toBeGreaterThan(2000);
+  });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Bell, Plus, ArrowRight, FileCheck2, Clock, Sparkles } from 'lucide-react';
+import { Award, Bell, Building2, Plus, ArrowRight, FileCheck2, Clock, Sparkles, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests } from '@/hooks/useOdRequests';
@@ -17,7 +17,7 @@ import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RequestCard } from '@/components/od/RequestCard';
 import { NewOdWizard } from '@/components/od/NewOdWizard';
-import type { OdRequest } from '@/types/domain';
+import type { OdRequest, OdType } from '@/types/domain';
 
 function greetingForHour(): string {
   const h = new Date().getHours();
@@ -33,13 +33,22 @@ export function StudentDashboardPage() {
   const { data: requests = [], isLoading } = useOdRequests();
   const { data: notifications = [] } = useNotifications();
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [quickOdType, setQuickOdType] = useState<OdType | undefined>(undefined);
+
+  const openWizardForType = (type?: OdType) => {
+    setQuickOdType(type);
+    setWizardOpen(true);
+  };
 
   if (isLoading || !user) {
     return <DashboardSkeleton />;
   }
 
   const pendingRequests = requests.filter(
-    (r) => r.status === 'pending_faculty' || r.status === 'pending_hod',
+    (r) =>
+      r.status === 'pending_coordinator' ||
+      r.status === 'pending_faculty' ||
+      r.status === 'pending_hod',
   );
   const approvedRequests = requests.filter((r) => r.status === 'approved');
   const recentRequests = requests.slice(0, 4);
@@ -103,7 +112,7 @@ export function StudentDashboardPage() {
           >
             <Bell className="h-4 w-4" />
             {unreadAlerts > 0 && (
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-[var(--bg-card)]" />
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[var(--status-pending)] ring-2 ring-[var(--bg-card)]" />
             )}
           </Link>
 
@@ -141,15 +150,52 @@ export function StudentDashboardPage() {
               Submit event details and registration proof for instant digital routing through your Class Advisor and HOD.
             </p>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
-            <AnimatedButton variant="primary" onClick={() => setWizardOpen(true)} className="w-full sm:w-auto">
-              <Plus className="h-4 w-4" />
-              <span>New OD Request</span>
-            </AnimatedButton>
-            <AnimatedButton variant="secondary" onClick={() => navigate('/student/requests')} className="w-full sm:w-auto">
-              <span>All Requests</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </AnimatedButton>
+          <div className="space-y-2.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
+              <AnimatedButton
+                variant="primary"
+                onClick={() => openWizardForType(undefined)}
+                className="w-full sm:w-auto"
+              >
+                <Plus className="h-4 w-4" />
+                <span>New OD Request</span>
+              </AnimatedButton>
+              <AnimatedButton
+                variant="secondary"
+                onClick={() => navigate('/student/requests')}
+                className="w-full sm:w-auto"
+              >
+                <span>All Requests</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </AnimatedButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] text-[var(--text-tertiary)]">Quick start:</span>
+              <button
+                type="button"
+                onClick={() => openWizardForType('event_participation')}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+              >
+                <Award className="h-3 w-3" />
+                <span>Event OD</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openWizardForType('internal_department_work')}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/70 px-2.5 py-1 text-[11px] font-medium text-[var(--status-pending)] hover:bg-[var(--status-pending-bg)] cursor-pointer transition-colors"
+              >
+                <Building2 className="h-3 w-3" />
+                <span>Internal Work</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openWizardForType('sports')}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)]/70 px-2.5 py-1 text-[11px] font-medium text-[var(--status-approved)] hover:bg-[var(--status-approved-bg)] cursor-pointer transition-colors"
+              >
+                <Trophy className="h-3 w-3" />
+                <span>Sports OD</span>
+              </button>
+            </div>
           </div>
         </SurfaceGlowCard>
 
@@ -277,9 +323,13 @@ export function StudentDashboardPage() {
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
         title="New On-Duty Request"
-        subtitle="Complete event details, OD dates, and attach official proof."
+        subtitle="Select OD category, complete details, and submit for approval."
       >
-        <NewOdWizard onClose={() => setWizardOpen(false)} />
+        <NewOdWizard
+          key={quickOdType ?? 'picker'}
+          initialOdType={quickOdType}
+          onClose={() => setWizardOpen(false)}
+        />
       </BottomSheet>
     </PageTransition>
   );

@@ -104,3 +104,25 @@ export function calculateOdDays(start: string, end: string, durationType: string
   const diff = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
   return Math.max(1, diff + 1);
 }
+
+/**
+ * Recursively omits `undefined` keys/items so Firestore `set()`, `update()`, and
+ * `Transaction.set()` never throw on unsupported `undefined` field values.
+ */
+export function sanitizeFirestoreData<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeFirestoreData(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = sanitizeFirestoreData(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}

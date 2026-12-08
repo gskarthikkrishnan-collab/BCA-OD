@@ -48,9 +48,9 @@ export async function uploadDocumentToCloudinary(
     throw new Error(validationError);
   }
 
-  const activeCloud = override?.cloudName?.trim() || cloudName;
-  const activePreset = override?.uploadPreset?.trim() || uploadPreset;
-  const activeFolder = override?.folder?.trim() || baseFolder;
+  const activeCloud = (override?.cloudName ?? cloudName).trim();
+  const activePreset = (override?.uploadPreset ?? uploadPreset).trim();
+  const activeFolder = (override?.folder ?? baseFolder).trim();
 
   if (!isNonPlaceholder(activeCloud) || !isNonPlaceholder(activePreset)) {
     throw new Error(
@@ -113,7 +113,7 @@ export async function uploadDocumentToCloudinary(
     sizeBytes: response.bytes ?? file.size,
     storagePath: response.public_id,
     downloadUrl: response.secure_url,
-    previewDataUrl: file.type.startsWith('image/') ? response.secure_url : undefined,
+    ...(file.type.startsWith('image/') ? { previewDataUrl: response.secure_url } : {}),
     uploadedAt: new Date().toISOString(),
   };
 }

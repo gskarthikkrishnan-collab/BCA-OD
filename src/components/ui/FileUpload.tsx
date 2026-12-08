@@ -18,12 +18,19 @@ import { SPRING_SNAPPY } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import type { AttachmentRecord } from '@/types/domain';
 
+const DEFAULT_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: string }[] = [
+  { id: 'invitation', label: 'Invitation' },
+  { id: 'registration', label: 'Registration' },
+  { id: 'other', label: 'Other Proof' },
+];
+
 interface FileUploadProps {
   studentId: string;
   draftRequestId: string;
   attachments: AttachmentRecord[];
   onChange: (next: AttachmentRecord[]) => void;
   maxSizeMb?: number;
+  categories?: { id: AttachmentRecord['type']; label: string }[];
 }
 
 export function FileUpload({
@@ -32,9 +39,12 @@ export function FileUpload({
   attachments,
   onChange,
   maxSizeMb = 5,
+  categories = DEFAULT_DOC_CATEGORIES,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [docType, setDocType] = useState<AttachmentRecord['type']>('invitation');
+  const [docType, setDocType] = useState<AttachmentRecord['type']>(
+    categories[0]?.id ?? 'invitation',
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingName, setUploadingName] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
@@ -102,13 +112,7 @@ export function FileUpload({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--text-secondary)]">Document Category</span>
         <div className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-0.5">
-          {(
-            [
-              { id: 'invitation', label: 'Invitation' },
-              { id: 'registration', label: 'Registration' },
-              { id: 'other', label: 'Other Proof' },
-            ] as const
-          ).map((opt) => (
+          {categories.map((opt) => (
             <button
               key={opt.id}
               type="button"

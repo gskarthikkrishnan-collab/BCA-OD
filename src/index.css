@@ -38,9 +38,9 @@
   --status-approved: #16A34A;
   --status-approved-bg: rgba(22, 163, 74, 0.10);
   --status-approved-border: rgba(22, 163, 74, 0.24);
-  --status-pending: #D97706;
-  --status-pending-bg: rgba(245, 158, 11, 0.11);
-  --status-pending-border: rgba(245, 158, 11, 0.26);
+  --status-pending: #2563EB;
+  --status-pending-bg: rgba(37, 99, 235, 0.10);
+  --status-pending-border: rgba(37, 99, 235, 0.26);
   --status-rejected: #DC2626;
   --status-rejected-bg: rgba(239, 68, 68, 0.10);
   --status-rejected-border: rgba(239, 68, 68, 0.24);
@@ -68,9 +68,9 @@
   --status-approved: #4ADE80;
   --status-approved-bg: rgba(74, 222, 128, 0.12);
   --status-approved-border: rgba(74, 222, 128, 0.28);
-  --status-pending: #FBBF24;
-  --status-pending-bg: rgba(251, 191, 36, 0.12);
-  --status-pending-border: rgba(251, 191, 36, 0.28);
+  --status-pending: #60A5FA;
+  --status-pending-bg: rgba(59, 130, 246, 0.14);
+  --status-pending-border: rgba(96, 165, 250, 0.30);
   --status-rejected: #F87171;
   --status-rejected-bg: rgba(248, 113, 113, 0.12);
   --status-rejected-border: rgba(248, 113, 113, 0.28);
@@ -109,34 +109,99 @@ body {
   background: var(--border-strong);
 }
 
-/* Reference 2 inspired shimmer & success aura sweeps */
+/* Reference 2 inspired chromatic blur wave, rim halo, & stardust sweeps */
 @keyframes shimmer-sweep {
   0% {
     transform: translateX(-120%);
   }
+
   100% {
-    transform: translateX(120%);
+    transform: translateX(140%);
   }
 }
 
 @keyframes aura-sweep-vertical {
   0% {
     opacity: 0;
-    transform: translateY(35%);
+    transform: translateY(94%);
   }
-  35% {
-    opacity: 0.75;
+
+  16% {
+    opacity: 1;
   }
+
+  82% {
+    opacity: 0.96;
+  }
+
   100% {
     opacity: 0;
-    transform: translateY(-60%);
+    transform: translateY(-94%);
+  }
+}
+
+@keyframes rim-halo-bloom {
+  0% {
+    opacity: 0;
+    filter: brightness(0.9);
+  }
+
+  38% {
+    opacity: 1;
+    filter: brightness(1.35);
+  }
+
+  100% {
+    opacity: 0.72;
+    filter: brightness(1);
+  }
+}
+
+@keyframes pill-blur-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-115%);
+  }
+
+  22% {
+    opacity: 1;
+  }
+
+  82% {
+    opacity: 0.92;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(125%);
+  }
+}
+
+@keyframes glitter-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+
+  45% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+
+  70% {
+    opacity: 0.7;
+    transform: scale(0.9);
   }
 }
 
 @keyframes skeleton-pulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.45;
   }
+
   50% {
     opacity: 0.85;
   }
@@ -147,11 +212,104 @@ body {
 }
 
 .animate-aura-sweep {
-  animation: aura-sweep-vertical 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: aura-sweep-vertical 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rim-halo {
+  animation: rim-halo-bloom 1.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-pill-sweep {
+  animation: pill-blur-sweep 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-glitter {
+  animation: glitter-twinkle 0.95s ease-in-out infinite;
 }
 
 .animate-skeleton {
   animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+/* Theme-calibrated upward blur aurora & stardust waves (visible in both light and dark modes) */
+.submission-aurora-band {
+  background: linear-gradient(
+    108deg,
+    rgba(16, 185, 129, 0.28) 0%,
+    rgba(52, 211, 153, 0.34) 32%,
+    rgba(34, 197, 94, 0.30) 64%,
+    rgba(5, 150, 105, 0.28) 100%
+  );
+}
+
+.dark .submission-aurora-band {
+  background: linear-gradient(
+    108deg,
+    rgba(251, 146, 60, 0.22) 0%,
+    rgba(244, 114, 182, 0.22) 24%,
+    rgba(167, 139, 250, 0.22) 48%,
+    rgba(56, 189, 248, 0.22) 72%,
+    rgba(74, 222, 128, 0.30) 100%
+  );
+}
+
+.submission-leading-sheen {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.52) 45%,
+    rgba(16, 185, 129, 0.16) 62%,
+    transparent
+  );
+}
+
+.dark .submission-leading-sheen {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.28) 48%,
+    transparent
+  );
+}
+
+.submission-sparkle-dot {
+  background-color: #10B981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.95);
+}
+
+.dark .submission-sparkle-dot {
+  background-color: #FFFFFF;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.95);
+}
+
+.pill-cerulean-wave {
+  background: linear-gradient(
+    90deg,
+    rgba(37, 99, 235, 0.18) 0%,
+    rgba(59, 130, 246, 0.42) 48%,
+    rgba(14, 165, 233, 0.28) 68%,
+    rgba(37, 99, 235, 0.16) 100%
+  );
+}
+
+.dark .pill-cerulean-wave {
+  background: linear-gradient(
+    90deg,
+    rgba(59, 130, 246, 0.16) 0%,
+    rgba(147, 197, 253, 0.38) 48%,
+    rgba(255, 255, 255, 0.26) 65%,
+    rgba(56, 189, 248, 0.16) 100%
+  );
+}
+
+.pill-sparkle-dot {
+  background-color: #2563EB;
+  box-shadow: 0 0 6px rgba(37, 99, 235, 0.9);
+}
+
+.dark .pill-sparkle-dot {
+  background-color: #FFFFFF;
+  box-shadow: 0 0 6px rgba(186, 230, 253, 0.95);
 }
 
 /* Safe area spacing for mobile floating dock */
@@ -207,7 +365,7 @@ body {
 }
 
 .liquid-glass-fab {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 244, 247, 0.76) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(240, 242, 245, 0.78) 100%);
   backdrop-filter: blur(22px) saturate(185%);
   -webkit-backdrop-filter: blur(22px) saturate(185%);
   border: 1px solid rgba(255, 255, 255, 0.92);
@@ -218,12 +376,26 @@ body {
 }
 
 .dark .liquid-glass-fab {
-  background: linear-gradient(180deg, rgba(58, 58, 62, 0.78) 0%, rgba(30, 30, 34, 0.76) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, rgba(48, 48, 52, 0.80) 0%, rgba(26, 26, 30, 0.78) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: #F8F8F8;
   box-shadow:
     0 14px 36px -8px rgba(0, 0, 0, 0.75),
-    0 1px 1px rgba(255, 255, 255, 0.24) inset;
+    0 1px 1px rgba(255, 255, 255, 0.22) inset;
+}
+
+.liquid-glass-fab-open {
+  background: #FFFFFF;
+  color: #101010;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 30px -6px rgba(0, 0, 0, 0.32);
+}
+
+.dark .liquid-glass-fab-open {
+  background: #F5F5F7;
+  color: #101010;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 14px 34px -6px rgba(0, 0, 0, 0.7);
 }
 
 .liquid-glass-menu {
@@ -245,8 +417,12 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .animate-shimmer-sweep,
   .animate-aura-sweep,
+  .animate-rim-halo,
+  .animate-pill-sweep,
+  .animate-glitter,
   .animate-skeleton {
     animation: none !important;
   }

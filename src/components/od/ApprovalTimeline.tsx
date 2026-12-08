@@ -21,31 +21,38 @@ interface TimelineStep {
 
 export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineProps) {
   const { status } = request;
+  const isRejected = status === 'rejected_by_faculty' || status === 'rejected_by_hod';
+  const isPendingCoord = status === 'pending_coordinator';
+  const isPendingReview = status === 'pending_faculty' || status === 'pending_hod';
+  const isInternal = request.odType === 'internal_department_work';
+  const isSports = request.odType === 'sports';
 
-  const facultyState: TimelineStep['state'] =
-    status === 'draft'
-      ? 'pending'
-      : status === 'pending_faculty'
-        ? 'current'
-        : status === 'rejected_by_faculty'
-          ? 'rejected'
-          : 'done';
+  const showCoordinatorStage =
+    isSports && (status === 'pending_coordinator' || Boolean(request.coordinatorVerifiedBy));
 
-  const hodState: TimelineStep['state'] =
-    status === 'rejected_by_faculty' || status === 'draft' || status === 'pending_faculty'
+  const reviewState: TimelineStep['state'] =
+    status === 'draft' || isPendingCoord
       ? 'pending'
-      : status === 'pending_hod'
+      : isPendingReview
         ? 'current'
-        : status === 'rejected_by_hod'
+        : isRejected
           ? 'rejected'
           : 'done';
 
   const finalState: TimelineStep['state'] =
-    status === 'approved'
-      ? 'done'
-      : status === 'rejected_by_faculty' || status === 'rejected_by_hod'
-        ? 'rejected'
-        : 'pending';
+    status === 'approved' ? 'done' : isRejected ? 'rejected' : 'pending';
+
+  const reviewerName =
+    request.hodApproverName ??
+    request.facultyApproverName ??
+    (isInternal
+      ? request.assignedFacultyName
+      : isSports
+        ? request.sportsCoordinatorName
+        : request.studentSnapshot.classAdvisorName) ??
+    'BCA Faculty / HOD';
+  const reviewedAt = request.hodReviewedAt ?? request.facultyReviewedAt;
+  const reviewerNote = request.hodComments ?? request.facultyComments ?? request.rejectionReason;
 
   const steps: TimelineStep[] = [
     {
@@ -55,29 +62,61 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
       timestamp: request.submittedAt,
       actor: request.studentSnapshot.name,
     },
+    ...(showCoordinatorStage
+      ? [
+          {
+            key: 'coordinator',
+            label: 'Sports Coordinator',
+            state: isPendingCoord
+              ? ('current' as const)
+              : isRejected && !reviewedAt
+                ? ('rejected' as const)
+                : ('done' as const),
+            timestamp: request.coordinatorVerifiedAt,
+            actor: request.coordinatorVerifiedByName ?? request.sportsCoordinatorName ?? 'Sports Coordinator',
+            note: request.coordinatorComments,
+          },
+        ]
+      : []),
     {
-      key: 'faculty',
-      label: 'Faculty Review',
-      state: facultyState,
-      timestamp: request.facultyReviewedAt,
-      actor: request.facultyApproverName ?? request.studentSnapshot.classAdvisorName,
-      note: request.facultyComments,
-    },
-    {
-      key: 'hod',
-      label: 'HOD Review',
-      state: hodState,
-      timestamp: request.hodReviewedAt,
-      actor: request.hodApproverName,
-      note: request.hodComments,
+      key: 'review',
+      label: isInternal
+        ? 'Assigned Faculty / HOD'
+        : isSports
+          ? 'Faculty / HOD Approval'
+          : 'Staff / HOD Review',
+      state: reviewState,
+      timestamp: reviewedAt,
+      actor: reviewerName,
+      note: reviewerNote,
     },
     {
       key: 'approved',
-      label: status === 'rejected_by_faculty' || status === 'rejected_by_hod' ? 'Closed' : 'Approved',
+      label: isRejected ? 'Closed' : 'Approved',
       state: finalState,
       timestamp: request.approvedAt,
       actor: request.approvalRef ? `Ref ${request.approvalRef}` : undefined,
     },
+    ...(isSports && request.completionVerificationRequired && status === 'approved'
+      ? [
+          {
+            key: 'completion',
+            label: 'Completion Verification',
+            state:
+              request.completionStatus === 'verified'
+                ? ('done' as const)
+                : ('current' as const),
+            timestamp: request.completionVerifiedAt ?? request.completionSubmittedAt,
+            actor:
+              request.completionStatus === 'verified'
+                ? (request.completionVerifiedByName ?? request.sportsCoordinatorName)
+                : request.completionStatus === 'submitted'
+                  ? 'Awaiting Coordinator Check'
+                  : 'Post-event proof required',
+            note: request.completionReviewNotes,
+          },
+        ]
+      : []),
   ];
 
   if (compact) {

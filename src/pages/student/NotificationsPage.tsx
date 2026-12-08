@@ -121,7 +121,7 @@ export function NotificationsPage() {
                     {!n.isRead && (
                       <span
                         aria-label="Unread"
-                        className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500"
+                        className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--status-pending)]"
                       />
                     )}
                   </div>

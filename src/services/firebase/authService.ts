@@ -10,6 +10,7 @@ import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase
 import { getFirebaseClients } from './config';
 import { BCA_DEPARTMENT, DEFAULT_DEPARTMENTS } from '@/lib/seedData';
 import { resolveAuthorizedRole } from '@/lib/authPolicy';
+import { sanitizeFirestoreData } from '@/lib/utils';
 import type { CompleteProfileInput, Department, UserProfile, UserRole } from '@/types/domain';
 
 function requireClients() {
@@ -59,6 +60,19 @@ export async function fetchFacultyDirectory(departmentId?: string): Promise<User
     .filter((u) => u.isActive);
 }
 
+export async function fetchStaffDirectory(departmentId?: string): Promise<UserProfile[]> {
+  const clients = getFirebaseClients();
+  if (!clients) return [];
+  const q = departmentId
+    ? query(collection(clients.db, 'users'), where('departmentId', '==', departmentId))
+    : query(collection(clients.db, 'users'));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
+    .filter((u) => u.isActive && (u.role === 'faculty' || u.role === 'hod'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
   const { auth } = requireClients();
   const provider = new GoogleAuthProvider();
@@ -78,16 +92,25 @@ export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
       await signOut(auth);
       throw new Error('This account has been deactivated.');
     }
-    // Keep role aligned with authPolicy if testing emails are updated
-    if (existing.role !== authCheck.role) {
+    // Keep role and BCA department aligned with authPolicy
+    if (
+      existing.role !== authCheck.role ||
+      existing.departmentId !== BCA_DEPARTMENT.id
+    ) {
       const { db } = requireClients();
-      const updated: UserProfile = {
+      const updated: UserProfile = sanitizeFirestoreData({
         ...existing,
         role: authCheck.role,
+        departmentId: BCA_DEPARTMENT.id,
+        departmentCode: BCA_DEPARTMENT.code,
+        departmentName: BCA_DEPARTMENT.name,
+        ...(authCheck.role === 'student'
+          ? { year: Math.min(3, Math.max(1, Number(existing.year ?? 1))) }
+          : {}),
         photoURL: cred.user.photoURL ?? existing.photoURL,
         updatedAt: new Date().toISOString(),
-      };
-      await setDoc(doc(db, 'users', cred.user.uid), stripUndefined(updated), { merge: true });
+      });
+      await setDoc(doc(db, 'users', cred.user.uid), updated, { merge: true });
       return { status: 'authenticated', profile: updated };
     }
     return { status: 'authenticated', profile: existing };
@@ -151,13 +174,13 @@ export async function firebaseCompleteGoogleProfile(
     updatedAt: now,
   };
 
-  await setDoc(doc(db, 'users', currentUser.uid), stripUndefined(profile));
+  await setDoc(doc(db, 'users', currentUser.uid), sanitizeFirestoreData(profile));
 
   if (authCheck.role === 'hod' && dept && !dept.hodId) {
     await setDoc(doc(db, 'departments', dept.id), { hodId: currentUser.uid }, { merge: true });
   }
 
-  return profile;
+  return sanitizeFirestoreData(profile);
 }
 
 export async function firebaseSignOut(): Promise<void> {
@@ -178,8 +201,4 @@ export function subscribeFirebaseAuth(callback: (user: User | null) => void): Un
   const clients = getFirebaseClients();
   if (!clients) return () => {};
   return onAuthStateChanged(clients.auth, callback);
-}
-
-function stripUndefined<T extends object>(obj: T): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
 }

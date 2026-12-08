@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { dataRepository } from '@/services/dataRepository';
-import type { NewOdFormPayload, OdRequest } from '@/types/domain';
+import type {
+  AttachmentRecord,
+  CertificateAvailability,
+  NewOdFormPayload,
+  OdRequest,
+  SportsResultType,
+} from '@/types/domain';
 
 export function useOdRequests() {
   const { user } = useAuth();
@@ -24,10 +30,12 @@ export function useOdRequestDetail(requestId?: string) {
 }
 
 export function useApprovalHistory(requestId?: string) {
+  const { user } = useAuth();
   return useQuery({
-    queryKey: ['approvalHistory', requestId],
-    queryFn: () => (requestId ? dataRepository.getApprovalHistory(requestId) : Promise.resolve([])),
-    enabled: Boolean(requestId),
+    queryKey: ['approvalHistory', requestId, user?.uid],
+    queryFn: () =>
+      requestId ? dataRepository.getApprovalHistory(requestId, user) : Promise.resolve([]),
+    enabled: Boolean(requestId && user),
   });
 }
 
@@ -69,6 +77,53 @@ export function useReviewOdMutation() {
     }) => {
       if (!user) throw new Error('Must be signed in to review requests.');
       return dataRepository.reviewOdRequest(user, requestId, decision, comments);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['odRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['odRequest', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['approvalHistory', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useSubmitSportsCompletionMutation() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      requestId: string;
+      certificateAvailability?: CertificateAvailability;
+      sportsResult?: SportsResultType;
+      sportsResultDetail?: string;
+      completionNotes?: string;
+      completionAttachments: AttachmentRecord[];
+    }) => {
+      if (!user) throw new Error('Must be signed in to submit completion proof.');
+      return dataRepository.submitSportsCompletion(user, input);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['odRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['odRequest', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['approvalHistory', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useVerifySportsCompletionMutation() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      requestId: string;
+      decision: 'verify' | 'request_update';
+      notes?: string;
+    }) => {
+      if (!user) throw new Error('Must be signed in to verify completion.');
+      return dataRepository.verifySportsCompletion(user, input);
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['odRequests'] });
