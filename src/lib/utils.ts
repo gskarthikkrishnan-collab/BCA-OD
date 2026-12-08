@@ -1,0 +1,106 @@
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function formatDateShort(isoOrDate?: string): string {
+  if (!isoOrDate) return '—';
+  const date = new Date(isoOrDate);
+  if (Number.isNaN(date.getTime())) return isoOrDate;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(date);
+}
+
+export function formatDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function formatDateRange(start: string, end: string): string {
+  if (!start) return '—';
+  if (!end || start === end) return formatDateShort(start);
+  const s = new Date(start);
+  const e = new Date(end);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+    return `${start} – ${end}`;
+  }
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
+    const month = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(s);
+    return `${month} ${s.getDate()}–${e.getDate()}, ${s.getFullYear()}`;
+  }
+  return `${formatDateShort(start)} – ${formatDateShort(end)}`;
+}
+
+export function formatRelativeTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  const minutes = Math.round(diffMs / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return formatDateShort(iso);
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
+export function maskStudentName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 0 || !parts[0]) return 'Student';
+  if (parts.length === 1) return `${parts[0][0]}.`;
+  const firstInitial = parts[0][0] ?? '';
+  const last = parts[parts.length - 1] ?? '';
+  return `${firstInitial}. ${last}`;
+}
+
+export function generateApprovalReference(departmentCode: string, year = new Date().getFullYear()): string {
+  const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const numPart = Math.floor(1000 + Math.random() * 9000);
+  return `OD-${year}-${departmentCode.toUpperCase()}-${numPart}${randomPart}`;
+}
+
+export function durationLabel(durationType: string): string {
+  switch (durationType) {
+    case 'full_day':
+      return 'Full Day';
+    case 'half_day_morning':
+      return 'Half Day (Morning)';
+    case 'half_day_afternoon':
+      return 'Half Day (Afternoon)';
+    case 'multi_day':
+      return 'Multi-Day';
+    default:
+      return durationType;
+  }
+}
+
+export function calculateOdDays(start: string, end: string, durationType: string): number {
+  if (durationType === 'half_day_morning' || durationType === 'half_day_afternoon') {
+    return 0.5;
+  }
+  const s = new Date(start);
+  const e = new Date(end || start);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 1;
+  const diff = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
+  return Math.max(1, diff + 1);
+}

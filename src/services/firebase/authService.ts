@@ -1,0 +1,185 @@
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type Unsubscribe,
+  type User,
+} from 'firebase/auth';
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { getFirebaseClients } from './config';
+import { BCA_DEPARTMENT, DEFAULT_DEPARTMENTS } from '@/lib/seedData';
+import { resolveAuthorizedRole } from '@/lib/authPolicy';
+import type { CompleteProfileInput, Department, UserProfile, UserRole } from '@/types/domain';
+
+function requireClients() {
+  const clients = getFirebaseClients();
+  if (!clients) {
+    throw new Error('Firebase credentials are missing. Configure .env before signing in.');
+  }
+  return clients;
+}
+
+export interface PendingGoogleOnboarding {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: UserRole;
+}
+
+export type GoogleSignInOutcome =
+  | { status: 'authenticated'; profile: UserProfile }
+  | { status: 'needs_profile'; pending: PendingGoogleOnboarding };
+
+export async function ensureDepartmentsInitialized(): Promise<Department[]> {
+  const { db } = requireClients();
+  const bcaRef = doc(db, 'departments', BCA_DEPARTMENT.id);
+  const bcaSnap = await getDoc(bcaRef);
+  if (!bcaSnap.exists()) {
+    await setDoc(bcaRef, BCA_DEPARTMENT);
+    return DEFAULT_DEPARTMENTS;
+  }
+  return [{ ...(bcaSnap.data() as Omit<Department, 'id'>), id: bcaSnap.id }];
+}
+
+export async function fetchFacultyDirectory(departmentId?: string): Promise<UserProfile[]> {
+  const clients = getFirebaseClients();
+  if (!clients) return [];
+  const q = departmentId
+    ? query(
+        collection(clients.db, 'users'),
+        where('role', '==', 'faculty'),
+        where('departmentId', '==', departmentId),
+      )
+    : query(collection(clients.db, 'users'), where('role', '==', 'faculty'));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
+    .filter((u) => u.isActive);
+}
+
+export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
+  const { auth } = requireClients();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const cred = await signInWithPopup(auth, provider);
+  const authCheck = resolveAuthorizedRole(cred.user.email);
+
+  if (!authCheck.allowed || !authCheck.role) {
+    await signOut(auth);
+    throw new Error(authCheck.reason ?? 'Unauthorized Google account.');
+  }
+
+  const existing = await fetchUserProfile(cred.user.uid);
+  if (existing) {
+    if (!existing.isActive) {
+      await signOut(auth);
+      throw new Error('This account has been deactivated.');
+    }
+    // Keep role aligned with authPolicy if testing emails are updated
+    if (existing.role !== authCheck.role) {
+      const { db } = requireClients();
+      const updated: UserProfile = {
+        ...existing,
+        role: authCheck.role,
+        photoURL: cred.user.photoURL ?? existing.photoURL,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(doc(db, 'users', cred.user.uid), stripUndefined(updated), { merge: true });
+      return { status: 'authenticated', profile: updated };
+    }
+    return { status: 'authenticated', profile: existing };
+  }
+
+  return {
+    status: 'needs_profile',
+    pending: {
+      uid: cred.user.uid,
+      email: cred.user.email!.trim().toLowerCase(),
+      displayName: cred.user.displayName?.trim() || cred.user.email!.split('@')[0] || 'User',
+      photoURL: cred.user.photoURL ?? undefined,
+      role: authCheck.role,
+    },
+  };
+}
+
+export async function firebaseCompleteGoogleProfile(
+  pending: PendingGoogleOnboarding,
+  input: CompleteProfileInput,
+): Promise<UserProfile> {
+  const { auth, db } = requireClients();
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== pending.uid) {
+    throw new Error('Google session expired. Please sign in again.');
+  }
+
+  const authCheck = resolveAuthorizedRole(currentUser.email);
+  if (!authCheck.allowed || !authCheck.role) {
+    await signOut(auth);
+    throw new Error(authCheck.reason ?? 'Unauthorized Google account.');
+  }
+
+  const departments = await ensureDepartmentsInitialized();
+  const dept = departments[0] ?? BCA_DEPARTMENT;
+
+  const normalizedYear =
+    authCheck.role === 'student'
+      ? Math.min(3, Math.max(1, Number(input.year ?? 1)))
+      : undefined;
+
+  const now = new Date().toISOString();
+  const profile: UserProfile = {
+    uid: currentUser.uid,
+    name: input.name.trim(),
+    email: pending.email,
+    registerNumber: input.registerNumber.trim().toUpperCase(),
+    role: authCheck.role,
+    departmentId: BCA_DEPARTMENT.id,
+    departmentCode: dept.code,
+    departmentName: dept.name,
+    year: normalizedYear,
+    section:
+      authCheck.role === 'student' || authCheck.role === 'faculty'
+        ? (input.section?.trim().toUpperCase() || 'A')
+        : undefined,
+    classAdvisorId: authCheck.role === 'student' ? input.classAdvisorId || undefined : undefined,
+    photoURL: pending.photoURL,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(doc(db, 'users', currentUser.uid), stripUndefined(profile));
+
+  if (authCheck.role === 'hod' && dept && !dept.hodId) {
+    await setDoc(doc(db, 'departments', dept.id), { hodId: currentUser.uid }, { merge: true });
+  }
+
+  return profile;
+}
+
+export async function firebaseSignOut(): Promise<void> {
+  const clients = getFirebaseClients();
+  if (!clients) return;
+  await signOut(clients.auth);
+}
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const clients = getFirebaseClients();
+  if (!clients) return null;
+  const snap = await getDoc(doc(clients.db, 'users', uid));
+  if (!snap.exists()) return null;
+  return { ...(snap.data() as Omit<UserProfile, 'uid'>), uid: snap.id };
+}
+
+export function subscribeFirebaseAuth(callback: (user: User | null) => void): Unsubscribe {
+  const clients = getFirebaseClients();
+  if (!clients) return () => {};
+  return onAuthStateChanged(clients.auth, callback);
+}
+
+function stripUndefined<T extends object>(obj: T): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+}

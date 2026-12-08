@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAllowedProofType() {
+      return request.resource.contentType.matches('application/pdf') ||
+             request.resource.contentType.matches('image/jpeg') ||
+             request.resource.contentType.matches('image/png');
+    }
+
+    // Student proof attachments: only the owning student may upload (<= 5MB, PDF/JPG/PNG).
+    match /od-attachments/{studentId}/{requestId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == studentId &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        isAllowedProofType();
+    }
+
+    // Official generated OD PDFs (when Cloud Functions generate server-side PDFs).
+    match /od-documents/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+  }
+}

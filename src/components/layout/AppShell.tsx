@@ -1,0 +1,185 @@
+import { useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import {
+  Bell,
+  CheckSquare,
+  FileText,
+  Home,
+  QrCode,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useNotifications } from '@/hooks/useNotifications';
+import { FloatingNavbar, type FloatingNavItem } from './FloatingNavbar';
+import { ExpandableActionButton } from './ExpandableActionButton';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { NewOdWizard } from '@/components/od/NewOdWizard';
+import { QuickOdLauncher } from '@/components/od/QuickOdLauncher';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { cn } from '@/lib/utils';
+import type { EventCategory } from '@/types/domain';
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const { data: notifications = [] } = useNotifications();
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<EventCategory | undefined>(undefined);
+  const location = useLocation();
+
+  if (!user) return <>{children}</>;
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
+  const navItems: FloatingNavItem[] = (() => {
+    switch (user.role) {
+      case 'student':
+        return [
+          { to: '/student', label: 'Home', icon: Home, end: true },
+          { to: '/student/requests', label: 'Requests', icon: FileText },
+          {
+            to: '/student/notifications',
+            label: 'Alerts',
+            icon: Bell,
+            badgeCount: unreadCount,
+          },
+          { to: '/profile', label: 'Profile', icon: User },
+        ];
+      case 'faculty':
+        return [
+          { to: '/faculty', label: 'Review', icon: CheckSquare, end: true },
+          { to: '/scan', label: 'Scan', icon: QrCode },
+          {
+            to: '/notifications',
+            label: 'Alerts',
+            icon: Bell,
+            badgeCount: unreadCount,
+          },
+          { to: '/profile', label: 'Profile', icon: User },
+        ];
+      case 'hod':
+        return [
+          { to: '/hod', label: 'Approvals', icon: ShieldCheck, end: true },
+          { to: '/scan', label: 'Scan', icon: QrCode },
+          {
+            to: '/notifications',
+            label: 'Alerts',
+            icon: Bell,
+            badgeCount: unreadCount,
+          },
+          { to: '/profile', label: 'Profile', icon: User },
+        ];
+    }
+  })();
+
+  const isStudent = user.role === 'student';
+
+  const handleTogglePlus = () => {
+    if (wizardOpen) {
+      setWizardOpen(false);
+      return;
+    }
+    setLauncherOpen((prev) => !prev);
+  };
+
+  const handleSelectCategory = (category?: EventCategory) => {
+    setSelectedCategory(category);
+    setLauncherOpen(false);
+    setWizardOpen(true);
+  };
+
+  return (
+    <div className="min-h-[100dvh] overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Subtle minimalist top header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/70 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to={navItems[0]?.to ?? '/'} className="flex items-center gap-2.5 group min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-ink)] text-xs font-bold tracking-tight transition-transform group-hover:scale-105">
+              OD
+            </div>
+            <div className="leading-none truncate">
+              <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                Digital OD
+              </span>
+              <span className="hidden sm:inline-block ml-2 text-[11px] font-medium text-[var(--text-secondary)]">
+                {user.departmentCode ?? 'Academic'}
+              </span>
+            </div>
+          </Link>
+
+          {/* Desktop centered liquid-glass floating pill navigation */}
+          <div className="hidden md:flex items-center gap-2.5">
+            <FloatingNavbar items={navItems} dimmed={launcherOpen} />
+            {isStudent && (
+              <ExpandableActionButton
+                isOpen={launcherOpen || wizardOpen}
+                onClick={handleTogglePlus}
+                showLabelOnDesktop
+                label="New OD"
+              />
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-medium capitalize text-[var(--text-secondary)] sm:hidden">
+              {user.role === 'faculty' ? 'Staff' : user.role}
+            </span>
+            <ThemeToggle compact />
+          </div>
+        </div>
+      </header>
+
+      {/* Main content container */}
+      <main
+        key={location.pathname.split('/').slice(0, 3).join('/')}
+        className={cn(
+          'mx-auto max-w-5xl px-4 pt-5 sm:px-6 sm:pt-6 md:pb-14',
+          'pb-safe-dock',
+        )}
+      >
+        {children}
+      </main>
+
+      {/* Mobile Liquid-Glass Floating Dock + Detached Morphing '+' Button */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-2.5 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] md:hidden">
+        <div className="pointer-events-auto min-w-0 max-w-full">
+          <FloatingNavbar items={navItems} dimmed={launcherOpen} />
+        </div>
+        {isStudent && (
+          <div className="pointer-events-auto shrink-0">
+            <ExpandableActionButton
+              isOpen={launcherOpen || wizardOpen}
+              onClick={handleTogglePlus}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Liquid-Glass Quick Launcher Menu blooming from '+' */}
+      {isStudent && (
+        <QuickOdLauncher
+          open={launcherOpen}
+          onClose={() => setLauncherOpen(false)}
+          onSelectCategory={handleSelectCategory}
+        />
+      )}
+
+      {/* Expandable Liquid-Glass Bottom Sheet for New OD Request */}
+      {isStudent && (
+        <BottomSheet
+          open={wizardOpen}
+          onClose={() => setWizardOpen(false)}
+          title="New On-Duty Request"
+          subtitle="Complete event details, OD dates, and attach official proof."
+        >
+          <NewOdWizard
+            key={selectedCategory ?? 'default'}
+            initialCategory={selectedCategory}
+            onClose={() => setWizardOpen(false)}
+          />
+        </BottomSheet>
+      )}
+    </div>
+  );
+}

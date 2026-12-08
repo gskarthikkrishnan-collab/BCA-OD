@@ -1,0 +1,155 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    // Update HOD and Faculty allowlists here to match src/lib/authPolicy.ts
+    function isHodEmail() {
+      return isSignedIn() && request.auth.token.email == 'gskarthikkrishnan@gmail.com';
+    }
+
+    function isFacultyEmail() {
+      return isSignedIn() && request.auth.token.email in [
+        'karthikkrishnangs@gmail.com'
+      ];
+    }
+
+    function isAlphaDomain() {
+      return isSignedIn() && request.auth.token.email.matches('.*@alphagroup\\.edu$');
+    }
+
+    function isAuthorizedEmail() {
+      return isHodEmail() || isFacultyEmail() || isAlphaDomain();
+    }
+
+    function expectedRoleForEmail() {
+      return isHodEmail() ? 'hod' : (isFacultyEmail() ? 'faculty' : 'student');
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isAuthorizedEmail() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        currentUserDoc().isActive == true;
+    }
+
+    function hasRole(role) {
+      return isActiveUser() && currentUserDoc().role == role;
+    }
+
+    // Users collection: Google-verified email determines role; BCA-only department enforced.
+    match /users/{uid} {
+      allow read: if isAuthorizedEmail();
+      allow create: if isAuthorizedEmail() &&
+        request.auth.uid == uid &&
+        request.resource.data.role == expectedRoleForEmail() &&
+        request.resource.data.departmentId == 'dept_bca' &&
+        request.resource.data.isActive == true;
+      allow update: if isActiveUser() &&
+        request.auth.uid == uid &&
+        request.resource.data.role == expectedRoleForEmail() &&
+        request.resource.data.departmentId == 'dept_bca' &&
+        request.resource.data.isActive == resource.data.isActive;
+      allow delete: if false;
+    }
+
+    // Departments collection: locked strictly to BCA (dept_bca)
+    match /departments/{deptId} {
+      allow read: if true;
+      allow create: if isAuthorizedEmail() && deptId == 'dept_bca';
+      allow update: if isActiveUser() && deptId == 'dept_bca' && (hasRole('hod') || hasRole('faculty'));
+      allow delete: if false;
+    }
+
+    // System settings
+    match /systemSettings/{settingId} {
+      allow read: if isAuthorizedEmail();
+      allow write: if hasRole('hod');
+    }
+
+    // OD Requests collection: strict workflow state machine & BCA department checks.
+    match /odRequests/{requestId} {
+      allow read: if isActiveUser() && (
+        resource.data.studentId == request.auth.uid ||
+        (hasRole('faculty') && resource.data.departmentId == 'dept_bca') ||
+        (hasRole('hod') && resource.data.departmentId == 'dept_bca')
+      );
+
+      allow create: if isActiveUser() &&
+        hasRole('student') &&
+        request.resource.data.studentId == request.auth.uid &&
+        request.resource.data.departmentId == 'dept_bca' &&
+        request.resource.data.status in ['draft', 'pending_faculty'];
+
+      allow update: if isActiveUser() && (
+        (
+          hasRole('student') &&
+          resource.data.studentId == request.auth.uid &&
+          resource.data.status == 'draft' &&
+          request.resource.data.studentId == request.auth.uid &&
+          request.resource.data.status in ['draft', 'pending_faculty']
+        ) ||
+        (
+          hasRole('faculty') &&
+          resource.data.studentId != request.auth.uid &&
+          resource.data.departmentId == currentUserDoc().departmentId &&
+          resource.data.status == 'pending_faculty' &&
+          request.resource.data.status in ['pending_hod', 'rejected_by_faculty'] &&
+          (
+            resource.data.studentSnapshot.classAdvisorId == '' ||
+            resource.data.studentSnapshot.classAdvisorId == request.auth.uid
+          )
+        ) ||
+        (
+          hasRole('hod') &&
+          resource.data.studentId != request.auth.uid &&
+          resource.data.departmentId == currentUserDoc().departmentId &&
+          resource.data.status == 'pending_hod' &&
+          request.resource.data.status in ['approved', 'rejected_by_hod']
+        )
+      );
+
+      allow delete: if isActiveUser() &&
+        resource.data.studentId == request.auth.uid &&
+        resource.data.status == 'draft';
+    }
+
+    // Append-only approval history
+    match /approvalHistory/{entryId} {
+      allow read: if isActiveUser() && (
+        hasRole('hod') ||
+        hasRole('faculty') ||
+        get(/databases/$(database)/documents/odRequests/$(resource.data.requestId)).data.studentId == request.auth.uid
+      );
+      allow create: if isActiveUser() &&
+        request.resource.data.reviewerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if isActiveUser() && resource.data.userId == request.auth.uid;
+      allow create: if isActiveUser();
+      allow update: if isActiveUser() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      allow delete: if false;
+    }
+
+    // Sanitized public verification records for QR scanning
+    match /publicVerifications/{refCode} {
+      allow read: if true;
+      allow create, update: if isActiveUser() &&
+        hasRole('hod') &&
+        request.resource.data.status == 'approved';
+      allow delete: if false;
+    }
+  }
+}
