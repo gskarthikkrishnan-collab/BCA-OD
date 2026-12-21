@@ -1,33 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   FileText,
+  FileX2,
   QrCode,
+  RotateCcw,
   Send,
   ShieldCheck,
+  Trash2,
   Trophy,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import {
   useApprovalHistory,
+  useDeleteOdMutation,
+  useHodOverrideOdMutation,
   useOdRequestDetail,
   useSubmitOdMutation,
-  useSubmitSportsCompletionMutation,
-  useVerifySportsCompletionMutation,
 } from '@/hooks/useOdRequests';
-import { useSystemSettings } from '@/hooks/useAdminData';
 import { dataRepository } from '@/services/dataRepository';
 import { getStatusMeta } from '@/lib/stateMachine';
 import { sportsLocationLabel } from '@/lib/sportsOptions';
 import {
-  SPORTS_RESULTS,
   isInternalDepartmentWork,
   isSportsOd,
 } from '@/lib/validation';
@@ -43,30 +45,13 @@ import { PageTransition } from '@/components/layout/PageTransition';
 import { SurfaceGlowCard } from '@/components/ui/SurfaceGlowCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ApprovalTimeline } from '@/components/od/ApprovalTimeline';
+import { CompletionModal } from '@/components/od/CompletionModal';
 import { AnimatedButton } from '@/components/ui/AnimatedButton';
-import { FileUpload } from '@/components/ui/FileUpload';
-import { FormInput } from '@/components/ui/FormInput';
+import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { MorphingButton, type MorphButtonStatus } from '@/components/ui/MorphingButton';
 import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type {
-  AttachmentRecord,
-  CertificateAvailability,
-  SportsResultType,
-} from '@/types/domain';
-
-const SPORTS_COMPLETION_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: string }[] = [
-  { id: 'certificate', label: 'Participation Cert' },
-  { id: 'achievement', label: 'Achievement Cert' },
-  { id: 'evidence', label: 'Attendance Proof' },
-];
-
-const EVENT_COMPLETION_DOC_CATEGORIES: { id: AttachmentRecord['type']; label: string }[] = [
-  { id: 'certificate', label: 'Participation Cert' },
-  { id: 'achievement', label: 'Winner / Merit' },
-  { id: 'evidence', label: 'Attendance Proof' },
-  { id: 'other', label: 'Other Proof' },
-];
+import type { HodOverrideTargetStatus } from '@/services/firebase/odService';
 
 export function OdTrackingPage() {
   const { id } = useParams<{ id: string }>();
@@ -77,24 +62,21 @@ export function OdTrackingPage() {
   const { showToast, updateToast } = useToast();
   const { data: request, isLoading } = useOdRequestDetail(id);
   const { data: history = [] } = useApprovalHistory(id);
-  const { data: settings } = useSystemSettings();
   const submitMutation = useSubmitOdMutation();
-  const completionMutation = useSubmitSportsCompletionMutation();
-  const verifyCompletionMutation = useVerifySportsCompletionMutation();
+  const hodOverrideMutation = useHodOverrideOdMutation();
+  const deleteOdMutation = useDeleteOdMutation();
 
   const [downloadStatus, setDownloadStatus] = useState<MorphButtonStatus>('idle');
-  const [completionStatusBtn, setCompletionStatusBtn] = useState<MorphButtonStatus>('idle');
-
-  const [certAvailabilityChoice, setCertAvailabilityChoice] = useState<
-    CertificateAvailability | undefined
-  >(undefined);
-  const [sportsResultChoice, setSportsResultChoice] = useState<SportsResultType | undefined>(
-    undefined,
-  );
-  const [sportsResultDetail, setSportsResultDetail] = useState('');
-  const [completionNotes, setCompletionNotes] = useState('');
-  const [completionFiles, setCompletionFiles] = useState<AttachmentRecord[]>([]);
-  const [coordinatorReviewNote, setCoordinatorReviewNote] = useState('');
+  const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [overrideDialog, setOverrideDialog] = useState<{
+    nextStatus: HodOverrideTargetStatus;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'approve' | 'reject' | 'neutral';
+    requireReason?: boolean;
+  } | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
   useEffect(() => {
     if (location.hash === '#completion' && completionSectionRef.current && !isLoading) {
@@ -135,12 +117,9 @@ export function OdTrackingPage() {
 
   const days = calculateOdDays(request.odStartDate, request.odEndDate, request.durationType);
   const isApproved = request.status === 'approved';
+  const isPartiallyApproved = request.status === 'partially_approved';
   const isRejected =
     request.status === 'rejected_by_faculty' || request.status === 'rejected_by_hod';
-
-  const effectiveCertAvail =
-    certAvailabilityChoice ??
-    (request.certificateAvailability === 'not_sure' ? 'yes' : request.certificateAvailability);
 
   const handleDownloadPdf = async () => {
     setDownloadStatus('loading');
@@ -256,75 +235,83 @@ export function OdTrackingPage() {
     }
   };
 
-  const handleSubmitCompletion = async () => {
-    if (!user) return;
-    setCompletionStatusBtn('loading');
+  const canStaffCompleteOd =
+    (user?.role === 'lab_assistant' || user?.role === 'faculty' || user?.role === 'hod') &&
+    user?.uid !== request.studentId &&
+    (request.status === 'partially_approved' ||
+      (request.status === 'approved' &&
+        !isInternal &&
+        !(request.completionAttachments && request.completionAttachments.length > 0)));
+
+  const isHod = user?.role === 'hod';
+
+  const handleHodOverride = async (comments?: string) => {
+    if (!overrideDialog) return;
     const toastId = showToast({
       variant: 'pending',
-      title: 'Submitting completion verification...',
-      description: displayTitle,
+      title: 'Applying HOD override...',
+      description: request.studentSnapshot.name,
     });
     try {
-      await completionMutation.mutateAsync({
+      await hodOverrideMutation.mutateAsync({
         requestId: request.id,
-        certificateAvailability: effectiveCertAvail,
-        sportsResult: sportsResultChoice ?? request.sportsResult,
-        sportsResultDetail: sportsResultDetail.trim() || undefined,
-        completionNotes: completionNotes.trim() || undefined,
-        completionAttachments: completionFiles,
+        nextStatus: overrideDialog.nextStatus,
+        comments,
       });
-      setCompletionStatusBtn('success');
       updateToast(toastId, {
         variant: 'success',
-        title: 'Completion proof submitted',
-        description: 'Sent to Sports Coordinator for verification.',
+        title:
+          overrideDialog.nextStatus === 'approved'
+            ? 'OD Approved (HOD Override)'
+            : overrideDialog.nextStatus === 'partially_approved'
+              ? 'Moved to Partially Approved'
+              : overrideDialog.nextStatus === 'rejected_by_hod'
+                ? 'OD Rejected / Revoked by HOD'
+                : 'OD Reopened to Pending',
+        description: `${request.studentSnapshot.name} · ${displayTitle}`,
       });
     } catch (err) {
-      setCompletionStatusBtn('error');
       updateToast(toastId, {
         variant: 'error',
-        title: 'Completion submission failed',
-        description: err instanceof Error ? err.message : 'Unable to submit completion proof.',
+        title: 'Override failed',
+        description: err instanceof Error ? err.message : 'Could not update request status.',
       });
-      setTimeout(() => setCompletionStatusBtn('idle'), 1400);
+      throw err;
     }
   };
 
-  const handleVerifyCompletion = async (decision: 'verify' | 'request_update') => {
+  const handleHodDelete = async () => {
     const toastId = showToast({
       variant: 'pending',
-      title: decision === 'verify' ? 'Verifying participation...' : 'Requesting updated evidence...',
+      title: 'Deleting OD record...',
+      description: request.studentSnapshot.name,
     });
     try {
-      await verifyCompletionMutation.mutateAsync({
-        requestId: request.id,
-        decision,
-        notes: coordinatorReviewNote.trim() || undefined,
-      });
+      await deleteOdMutation.mutateAsync(request.id);
       updateToast(toastId, {
         variant: 'success',
-        title: decision === 'verify' ? 'Participation Verified' : 'Update requested from student',
+        title: 'OD Record Deleted',
+        description: `${request.studentSnapshot.name} · ${displayTitle}`,
       });
-      setCoordinatorReviewNote('');
+      navigate('/hod');
     } catch (err) {
       updateToast(toastId, {
         variant: 'error',
-        title: 'Action failed',
-        description: err instanceof Error ? err.message : 'Unable to update verification.',
+        title: 'Delete failed',
+        description: err instanceof Error ? err.message : 'Could not delete OD record.',
       });
+      throw err;
     }
   };
 
   const showCompletionPanel =
-    !isInternal &&
-    isApproved &&
-    (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false);
-  const canStudentSubmitCompletion =
-    user?.uid === request.studentId && request.completionStatus !== 'verified';
-  const canStaffVerifyCompletion =
-    (user?.role === 'faculty' || user?.role === 'hod') &&
-    user?.uid !== request.studentId &&
-    request.completionStatus !== 'verified';
+    isPartiallyApproved ||
+    (isApproved &&
+      (Boolean(request.completionMethod) ||
+        Boolean(request.completionAttachments?.length) ||
+        Boolean(request.completionVerifiedByName) ||
+        (!isInternal &&
+          (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false))));
 
   return (
     <PageTransition className="space-y-5">
@@ -466,67 +453,178 @@ export function OdTrackingPage() {
         )}
       </SurfaceGlowCard>
 
-      {/* Post-Event / Post-Activity Participation Certificate & Completion Panel */}
+      {/* HOD Full Control Panel */}
+      {isHod && (
+        <SurfaceGlowCard className="p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4" />
+                <span>HOD Full Control</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Override any status, revoke an approved pass, reopen a decision, or delete this record.
+              </p>
+            </div>
+            <StatusBadge status={request.status} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {request.status !== 'approved' && (
+              <AnimatedButton
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  setOverrideDialog({
+                    nextStatus: 'approved',
+                    title: 'Direct Approve / Finalize OD',
+                    description: `${request.studentSnapshot.name} (${request.studentSnapshot.registerNumber}) · ${displayTitle}. Immediately sets status to Approved and updates the QR verification record.`,
+                    confirmLabel: 'Direct Approve',
+                    tone: 'approve',
+                    requireReason: false,
+                  })
+                }
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Direct Approve / Finalize</span>
+              </AnimatedButton>
+            )}
+
+            {request.status !== 'partially_approved' && (
+              <AnimatedButton
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setOverrideDialog({
+                    nextStatus: 'partially_approved',
+                    title: 'Move to Partially Approved',
+                    description: `${request.studentSnapshot.name} (${request.studentSnapshot.registerNumber}) · ${displayTitle}. Moves status to Partially Approved (awaiting event completion confirmation).`,
+                    confirmLabel: 'Set Partially Approved',
+                    tone: 'neutral',
+                    requireReason: false,
+                  })
+                }
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>Move to Partially Approved</span>
+              </AnimatedButton>
+            )}
+
+            {request.status !== 'rejected_by_hod' && (
+              <AnimatedButton
+                variant="danger"
+                size="sm"
+                onClick={() =>
+                  setOverrideDialog({
+                    nextStatus: 'rejected_by_hod',
+                    title: request.status === 'approved' ? 'Revoke Approved OD' : 'Reject / Revoke OD',
+                    description: `${request.studentSnapshot.name} (${request.studentSnapshot.registerNumber}) · ${displayTitle}. Marks the OD as Rejected by HOD and invalidates any issued QR pass.`,
+                    confirmLabel: 'Confirm Reject / Revoke',
+                    tone: 'reject',
+                    requireReason: true,
+                  })
+                }
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Reject / Revoke</span>
+              </AnimatedButton>
+            )}
+
+            {request.status !== 'pending_faculty' && (
+              <AnimatedButton
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setOverrideDialog({
+                    nextStatus: 'pending_faculty',
+                    title: 'Reopen to Pending',
+                    description: `${request.studentSnapshot.name} (${request.studentSnapshot.registerNumber}) · ${displayTitle}. Moves status back to Pending Faculty review.`,
+                    confirmLabel: 'Reopen to Pending',
+                    tone: 'neutral',
+                    requireReason: false,
+                  })
+                }
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reopen to Pending</span>
+              </AnimatedButton>
+            )}
+
+            <AnimatedButton
+              variant="danger"
+              size="sm"
+              onClick={() => setDeleteDialogOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Record</span>
+            </AnimatedButton>
+          </div>
+        </SurfaceGlowCard>
+      )}
+
+      {/* Staff-Controlled Event Completion Confirmation Panel */}
       {showCompletionPanel && (
         <div id="completion" ref={completionSectionRef}>
           <SurfaceGlowCard
-            tone={request.completionStatus === 'verified' ? 'approved' : 'pending'}
+            tone={isApproved ? 'approved' : 'pending'}
             className="p-4 sm:p-6 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                  {request.completionStatus === 'verified' ? (
+                  {isApproved ? (
                     <CheckCircle2 className="h-4 w-4 text-[var(--status-approved)]" />
                   ) : (
-                    <ShieldCheck className="h-4 w-4 text-[var(--status-pending)]" />
+                    <Clock className="h-4 w-4 text-[var(--status-pending)]" />
                   )}
                   <span>
-                    {isSports
-                      ? 'Post-Activity Completion Verification'
-                      : 'Participation Certificate & Completion Proof'}
+                    {isPartiallyApproved
+                      ? 'Awaiting Event Completion Confirmation'
+                      : 'Event Completion & Audit Record'}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {request.completionStatus === 'verified'
-                    ? `Verified by ${request.completionVerifiedByName ?? (isSports ? 'Sports Coordinator' : 'Faculty / HOD')}${
-                        request.sportsResult ? ` · Result: ${request.sportsResult}` : ''
-                      }`
-                    : request.completionStatus === 'submitted'
-                      ? isSports
-                        ? 'Evidence submitted and awaiting Sports Coordinator / Faculty confirmation.'
-                        : 'Participation certificate uploaded and downloadable by Faculty / HOD.'
-                      : isSports
-                        ? 'Upload tournament participation proof or submit attendance verification details.'
-                        : 'After attending the event, upload your participation certificate or completion proof here.'}
+                  {isPartiallyApproved
+                    ? 'Initial approval is complete. Final OD approval is granted by an authorized Lab Assistant or Faculty member after confirming event completion.'
+                    : `Confirmed by ${request.completionVerifiedByName ?? request.hodApproverName ?? request.facultyApproverName ?? 'Staff'}${
+                        request.completionVerifiedByRole
+                          ? ` (${request.completionVerifiedByRole.replace('_', ' ')})`
+                          : ''
+                      }${request.completionVerifiedAt ? ` · ${formatDateTime(request.completionVerifiedAt)}` : ''}`}
                 </p>
               </div>
               <span
                 className={cn(
-                  'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
-                  request.completionStatus === 'verified'
-                    ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
-                    : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                  isPartiallyApproved || request.completionMethod === 'without_documents'
+                    ? 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]'
+                    : 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]',
                 )}
               >
-                {request.completionStatus === 'verified'
-                  ? isSports
-                    ? 'Participation Verified'
-                    : 'Certificate Verified'
-                  : request.completionStatus === 'submitted'
-                    ? isSports
-                      ? 'Awaiting Coordinator Verification'
-                      : 'Certificate Submitted'
-                    : isSports
-                      ? 'Pending Completion'
-                      : 'Certificate Pending'}
+                {isPartiallyApproved ? (
+                  'Awaiting Event Completion Confirmation'
+                ) : request.completionMethod === 'without_documents' ? (
+                  <>
+                    <FileX2 className="h-3 w-3" />
+                    <span>Approved Without Documents</span>
+                  </>
+                ) : (
+                  request.completionMethodLabel ?? 'Completed & Verified'
+                )}
               </span>
             </div>
+
+            {request.completionMethod === 'without_documents' && request.completionWithoutProofReason && (
+              <div className="rounded-xl border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)]/60 p-3 text-xs text-[var(--text-secondary)]">
+                <strong className="text-[var(--text-primary)]">Reason (Approved Without Documents): </strong>
+                {request.completionWithoutProofReason}
+              </div>
+            )}
 
             {request.completionAttachments && request.completionAttachments.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-[var(--text-secondary)]">
-                  {isSports ? 'Submitted Completion Documents' : 'Submitted Participation Certificates'}
+                  Event Completion Proof Documents
                 </p>
                 <div className="space-y-2">
                   {request.completionAttachments.map((att) => (
@@ -567,182 +665,78 @@ export function OdTrackingPage() {
               </div>
             )}
 
-            {request.completionNotes && (
+            {request.completionReviewNotes && (
               <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)]">
-                <strong className="text-[var(--text-primary)]">Student Note: </strong>
-                {request.completionNotes}
-              </p>
-            )}
-
-            {request.completionReviewNotes && request.completionStatus !== 'verified' && (
-              <p className="rounded-xl border border-[var(--status-rejected-border)] bg-[var(--status-rejected-bg)] p-3 text-xs text-[var(--status-rejected)]">
-                <strong>Reviewer Note: </strong>
+                <strong className="text-[var(--text-primary)]">Staff Verification Note: </strong>
                 {request.completionReviewNotes}
               </p>
             )}
 
-            {canStudentSubmitCompletion && (
-              <div className="space-y-4 border-t border-[var(--border-hairline)] pt-4">
-                {isSports && request.certificateAvailability === 'not_sure' && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-[var(--text-primary)]">
-                      Did the organizer provide a participation certificate?
-                    </p>
-                    <div className="grid max-w-xs grid-cols-2 gap-2">
-                      {(['yes', 'no'] as const).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setCertAvailabilityChoice(opt)}
-                          className={cn(
-                            'rounded-xl border py-2 text-xs font-medium cursor-pointer',
-                            effectiveCertAvail === opt
-                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
-                          )}
-                        >
-                          {opt === 'yes' ? 'Yes, Issued' : 'No Certificate'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={effectiveCertAvail ?? 'default'}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="space-y-3"
-                  >
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {!isSports || effectiveCertAvail === 'yes'
-                        ? 'Upload your official participation certificate (and optional achievement or attendance proof).'
-                        : 'Upload alternative attendance proof or provide coordinator verification notes below.'}
-                    </p>
-                    <FileUpload
-                      studentId={user?.uid ?? 'student'}
-                      draftRequestId={`${request.id}_completion`}
-                      attachments={completionFiles}
-                      onChange={setCompletionFiles}
-                      maxSizeMb={settings?.maxUploadSizeMb ?? 5}
-                      categories={
-                        isSports
-                          ? SPORTS_COMPLETION_DOC_CATEGORIES
-                          : EVENT_COMPLETION_DOC_CATEGORIES
-                      }
-                    />
-                  </motion.div>
-                </AnimatePresence>
-
-                {/* Optional Result & Achievement Selection for Sports OD */}
-                {isSports && (
-                  <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
-                    <p className="text-xs font-medium text-[var(--text-primary)]">
-                      Result Information <span className="text-[var(--text-tertiary)]">(Optional)</span>
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {SPORTS_RESULTS.map((resOpt) => {
-                        const active = sportsResultChoice === resOpt;
-                        return (
-                          <button
-                            key={resOpt}
-                            type="button"
-                            onClick={() =>
-                              setSportsResultChoice(active ? undefined : resOpt)
-                            }
-                            className={cn(
-                              'min-h-[34px] rounded-full border px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors',
-                              active
-                                ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                                : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                            )}
-                          >
-                            {resOpt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {sportsResultChoice === 'Other result' && (
-                      <FormInput
-                        label="Result Detail"
-                        placeholder="e.g. Quarter-finalist / Best Bowler"
-                        value={sportsResultDetail}
-                        onChange={(e) => setSportsResultDetail(e.target.value)}
-                      />
-                    )}
-                    <p className="text-[11px] text-[var(--text-tertiary)]">
-                      Winning or an achievement certificate is not required to validate participation.
-                    </p>
-                  </div>
-                )}
-
-                <FormInput
-                  label={isSports ? 'Completion / Attendance Note' : 'Participation Remarks'}
-                  hint={
-                    isSports && effectiveCertAvail === 'no'
-                      ? 'Required if no file uploaded'
-                      : 'Optional'
-                  }
-                  placeholder={
-                    isSports
-                      ? 'Match attendance details, coordinator presence, or remarks...'
-                      : 'Event takeaways, team position, or coordinator notes...'
-                  }
-                  value={completionNotes}
-                  onChange={(e) => setCompletionNotes(e.target.value)}
-                />
-
-                <div className="sm:w-72">
-                  <MorphingButton
-                    status={completionStatusBtn}
-                    idleLabel={
-                      isSports
-                        ? 'Submit Completion Evidence'
-                        : 'Submit Participation Certificate'
-                    }
-                    loadingLabel="Submitting..."
-                    successLabel="Certificate Submitted"
-                    onClick={handleSubmitCompletion}
-                  />
-                </div>
+            {canStaffCompleteOd && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-4">
+                <AnimatedButton
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setCompletionModalOpen(true)}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>
+                    {isPartiallyApproved
+                      ? 'Confirm Event Completion & Grant OD'
+                      : 'Scan / Upload Event Proof Documents'}
+                  </span>
+                </AnimatedButton>
               </div>
             )}
 
-            {canStaffVerifyCompletion && (
-              <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
-                <FormInput
-                  label="Staff / Coordinator Verification Note"
-                  hint="Required if requesting an update"
-                  placeholder="Confirm certificate authenticity or attendance..."
-                  value={coordinatorReviewNote}
-                  onChange={(e) => setCoordinatorReviewNote(e.target.value)}
-                />
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  <AnimatedButton
-                    variant="primary"
-                    size="sm"
-                    className="w-full sm:w-auto h-10 sm:h-8"
-                    onClick={() => void handleVerifyCompletion('verify')}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>
-                      {isSports ? 'Verify Participation' : 'Verify Certificate'}
-                    </span>
-                  </AnimatedButton>
-                  <AnimatedButton
-                    variant="secondary"
-                    size="sm"
-                    className="w-full sm:w-auto h-10 sm:h-8"
-                    onClick={() => void handleVerifyCompletion('request_update')}
-                  >
-                    <span>Request Updated Proof</span>
-                  </AnimatedButton>
-                </div>
-              </div>
+            {user?.role === 'student' && isPartiallyApproved && (
+              <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-[11px] text-[var(--text-secondary)]">
+                No upload required from your side. Once the event ends, your Lab Assistant or Faculty member will confirm completion and unlock your official OD pass.
+              </p>
             )}
           </SurfaceGlowCard>
         </div>
+      )}
+
+      <CompletionModal
+        open={completionModalOpen}
+        onClose={() => setCompletionModalOpen(false)}
+        requests={[request]}
+        eventTitle={displayTitle}
+      />
+
+      {isHod && (
+        <>
+          <ConfirmationDialog
+            open={Boolean(overrideDialog)}
+            onClose={() => setOverrideDialog(null)}
+            title={overrideDialog?.title ?? 'HOD Override'}
+            description={overrideDialog?.description ?? ''}
+            confirmLabel={overrideDialog?.confirmLabel ?? 'Confirm'}
+            tone={overrideDialog?.tone ?? 'neutral'}
+            requireReason={Boolean(overrideDialog?.requireReason)}
+            reasonLabel={overrideDialog?.requireReason ? 'Override Reason' : 'HOD Remarks'}
+            reasonPlaceholder={
+              overrideDialog?.requireReason
+                ? 'State reason for rejecting/revoking this OD...'
+                : 'Optional remark recorded in the audit trail...'
+            }
+            onConfirm={handleHodOverride}
+          />
+
+          <ConfirmationDialog
+            open={deleteDialogOpen}
+            onClose={() => setDeleteDialogOpen(false)}
+            title="Delete OD Record Permanently"
+            description={`Are you sure you want to permanently delete ${request.studentSnapshot.name} (${request.studentSnapshot.registerNumber}) · ${displayTitle}? This will also remove its public QR verification record and cannot be undone.`}
+            confirmLabel="Delete Permanently"
+            tone="reject"
+            requireReason={false}
+            reasonLabel="Audit Note"
+            reasonPlaceholder="Optional note about why this record is being deleted..."
+            onConfirm={handleHodDelete}
+          />
+        </>
       )}
 
       {/* Two Column Details + Timeline */}

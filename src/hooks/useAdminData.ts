@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataRepository } from '@/services/dataRepository';
 import { isFirebaseConfigured } from '@/services/firebase/config';
 
@@ -42,5 +42,27 @@ export function useSystemSettings() {
   return useQuery({
     queryKey: ['systemSettings'],
     queryFn: () => dataRepository.getSystemSettings(),
+  });
+}
+
+export function useDepartmentUsers(departmentId?: string) {
+  return useQuery({
+    queryKey: ['departmentUsers', departmentId ?? 'all'],
+    queryFn: () => dataRepository.listAllDepartmentUsers(departmentId),
+    enabled: isFirebaseConfigured,
+  });
+}
+
+export function useUpdateRoleAllowlistMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { facultyEmails: string[]; labAssistantEmails: string[] }) =>
+      dataRepository.updateRoleAllowlist(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['systemSettings'] });
+      queryClient.invalidateQueries({ queryKey: ['staffList'] });
+      queryClient.invalidateQueries({ queryKey: ['facultyList'] });
+      queryClient.invalidateQueries({ queryKey: ['departmentUsers'] });
+    },
   });
 }

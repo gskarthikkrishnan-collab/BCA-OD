@@ -9,7 +9,6 @@ import {
   FileText,
   MapPin,
   Trophy,
-  UploadCloud,
   UserCheck,
 } from 'lucide-react';
 import { SurfaceGlowCard, type GlowTone } from '@/components/ui/SurfaceGlowCard';
@@ -45,7 +44,8 @@ function toneForStatus(status: OdRequest['status']): GlowTone {
   if (
     status === 'pending_coordinator' ||
     status === 'pending_faculty' ||
-    status === 'pending_hod'
+    status === 'pending_hod' ||
+    status === 'partially_approved'
   ) {
     return 'pending';
   }
@@ -106,12 +106,8 @@ export function RequestCard({
     request.status === 'approved' &&
     request.completionStatus !== 'not_required';
 
-  const canPromptCertificateSubmit =
-    !showStudent &&
-    request.status === 'approved' &&
-    requiresPostEventCompletion &&
-    request.completionStatus !== 'verified' &&
-    Boolean(onSubmitCertificate || onTrack);
+  const isPartiallyApproved = request.status === 'partially_approved';
+  void onSubmitCertificate;
 
   return (
     <SurfaceGlowCard tone={toneForStatus(request.status)} className="p-4 sm:p-5">
@@ -143,11 +139,9 @@ export function RequestCard({
                 {request.representationLevel}
               </span>
             )}
-            {request.approvalRef && (
-              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                {request.approvalRef}
-              </span>
-            )}
+            <span className="font-mono text-[10px] text-[var(--text-secondary)] bg-[var(--bg-inset)] border border-[var(--border-hairline)] px-1.5 py-0.5 rounded">
+              {request.approvalRef ?? `ID:${request.id.slice(-6).toUpperCase()}`}
+            </span>
           </div>
           <h3 className="mt-1.5 line-clamp-2 sm:truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
             {displayTitle}
@@ -165,16 +159,25 @@ export function RequestCard({
 
         <div className="flex shrink-0 flex-col items-end gap-1">
           <StatusBadge status={request.status} />
+          {isPartiallyApproved && (
+            <span className="rounded-full border border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-[var(--status-pending)]">
+              Awaiting Event Completion Confirmation
+            </span>
+          )}
           {showCompletionPill && (
             <span
               className={cn(
                 'rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap',
-                request.completionStatus === 'verified'
-                  ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
-                  : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
+                request.completionMethod === 'without_documents'
+                  ? 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]'
+                  : request.completionStatus === 'verified'
+                    ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] text-[var(--status-approved)]'
+                    : 'border-[var(--status-pending-border)] bg-[var(--status-pending-bg)] text-[var(--status-pending)]',
               )}
             >
-              {completionLabel(request.completionStatus, isSports)}
+              {request.completionMethod === 'without_documents'
+                ? 'Approved Without Documents'
+                : completionLabel(request.completionStatus, isSports)}
             </span>
           )}
         </div>
@@ -211,7 +214,9 @@ export function RequestCard({
             </p>
           </div>
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-0 sm:block">
-            <span className="text-[var(--text-secondary)] shrink-0">Submitted</span>
+            <span className="text-[var(--text-secondary)] shrink-0">
+              {request.status === 'draft' ? 'Saved' : 'Submitted'}
+            </span>
             <p className="mt-0 text-right font-medium text-[var(--text-primary)] sm:mt-0.5 sm:text-left">
               {formatDateShort(request.submittedAt ?? request.createdAt)}
             </p>
@@ -446,21 +451,6 @@ export function RequestCard({
         </button>
 
         <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-          {canPromptCertificateSubmit && (
-            <AnimatedButton
-              variant="secondary"
-              size="sm"
-              className="flex-1 h-9 sm:h-8 sm:flex-none"
-              onClick={() => (onSubmitCertificate ?? onTrack)?.(request)}
-            >
-              <UploadCloud className="h-3.5 w-3.5" />
-              <span>
-                {request.completionStatus === 'submitted'
-                  ? 'Update Certificate'
-                  : 'Submit Certificate'}
-              </span>
-            </AnimatedButton>
-          )}
           {onTrack && (
             <AnimatedButton
               variant="secondary"

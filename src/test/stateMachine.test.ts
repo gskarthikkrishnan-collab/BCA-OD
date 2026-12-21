@@ -189,4 +189,176 @@ describe('Approval State Machine, Role Authorization & QR Parsing', () => {
       }),
     ).not.toThrow();
   });
+
+  it('supports partially_approved -> approved completion confirmation by Lab Assistant, Faculty, or HOD', () => {
+    expect(isValidStatusTransition('pending_faculty', 'partially_approved')).toBe(true);
+    expect(isValidStatusTransition('pending_hod', 'partially_approved')).toBe(true);
+    expect(isValidStatusTransition('partially_approved', 'approved')).toBe(true);
+    expect(isValidStatusTransition('partially_approved', 'draft')).toBe(false);
+
+    const partialRequest = {
+      ...TEST_REQUESTS.pendingFaculty,
+      status: 'partially_approved' as const,
+    };
+
+    const labAssistant = {
+      uid: 'lab_01',
+      role: 'lab_assistant' as const,
+      departmentId: partialRequest.departmentId,
+      isActive: true,
+    };
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: partialRequest,
+        actor: labAssistant,
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: partialRequest,
+        actor: TEST_USERS.faculty,
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: partialRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+
+    // Student cannot confirm completion of their own OD
+    expect(() =>
+      assertTransitionAuthorized({
+        request: partialRequest,
+        actor: TEST_USERS.student,
+        nextStatus: 'approved',
+      }),
+    ).toThrowError(ApprovalStateError);
+  });
+
+  it('grants department HOD full override authority across approved and rejected states', () => {
+    const approvedRequest = {
+      ...TEST_REQUESTS.pendingFaculty,
+      status: 'approved' as const,
+    };
+    const rejectedByFacultyRequest = {
+      ...TEST_REQUESTS.pendingFaculty,
+      status: 'rejected_by_faculty' as const,
+    };
+    const rejectedByHodRequest = {
+      ...TEST_REQUESTS.pendingHod,
+      status: 'rejected_by_hod' as const,
+    };
+
+    // approved -> rejected_by_hod (requires reason >= 5 chars)
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'rejected_by_hod',
+        rejectionReason: 'no',
+      }),
+    ).toThrowError(ApprovalStateError);
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'rejected_by_hod',
+        rejectionReason: 'Revoked due to attendance discrepancy.',
+      }),
+    ).not.toThrow();
+
+    // rejected_by_faculty -> approved
+    expect(() =>
+      assertTransitionAuthorized({
+        request: rejectedByFacultyRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+
+    // rejected_by_hod -> approved
+    expect(() =>
+      assertTransitionAuthorized({
+        request: rejectedByHodRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+
+    // approved -> pending_faculty
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'pending_faculty',
+      }),
+    ).not.toThrow();
+
+    // approved -> partially_approved
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.hod,
+        nextStatus: 'partially_approved',
+      }),
+    ).not.toThrow();
+
+    // Non-HOD roles remain blocked from overriding final states
+    const labAssistant = {
+      uid: 'lab_01',
+      role: 'lab_assistant' as const,
+      departmentId: approvedRequest.departmentId,
+      isActive: true,
+    };
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.faculty,
+        nextStatus: 'rejected_by_faculty',
+        rejectionReason: 'Attempted override by faculty',
+      }),
+    ).toThrowError(ApprovalStateError);
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: rejectedByFacultyRequest,
+        actor: TEST_USERS.faculty,
+        nextStatus: 'approved',
+      }),
+    ).toThrowError(ApprovalStateError);
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: labAssistant,
+        nextStatus: 'pending_faculty',
+      }),
+    ).toThrowError(ApprovalStateError);
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: approvedRequest,
+        actor: TEST_USERS.student,
+        nextStatus: 'pending_faculty',
+      }),
+    ).toThrowError(ApprovalStateError);
+
+    // External-department HOD cannot override BCA requests
+    expect(() =>
+      assertTransitionAuthorized({
+        request: rejectedByFacultyRequest,
+        actor: TEST_USERS.otherHod,
+        nextStatus: 'approved',
+      }),
+    ).toThrowError(ApprovalStateError);
+  });
 });

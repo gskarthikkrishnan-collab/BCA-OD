@@ -88,7 +88,9 @@ export function LoginPage() {
             ? 'HOD-BCA-001'
             : pendingOnboarding.role === 'faculty'
               ? 'FAC-BCA-001'
-              : '',
+              : pendingOnboarding.role === 'lab_assistant'
+                ? 'LAB-BCA-001'
+                : '',
         year: 1,
         section: 'A',
         classAdvisorId: '',
@@ -189,7 +191,12 @@ export function LoginPage() {
             <div className="mb-5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-approved-border)] bg-[var(--status-approved-bg)] px-2.5 py-1 text-[11px] font-medium capitalize text-[var(--status-approved)]">
-                  Verified Role: {pendingOnboarding.role === 'faculty' ? 'Faculty / Staff' : pendingOnboarding.role}
+                  Verified Role:{' '}
+                  {pendingOnboarding.role === 'faculty'
+                    ? 'Faculty / Staff'
+                    : pendingOnboarding.role === 'lab_assistant'
+                      ? 'Lab Assistant'
+                      : pendingOnboarding.role}
                 </span>
                 <button
                   type="button"
@@ -214,12 +221,12 @@ export function LoginPage() {
                 {...profileForm.register('name')}
               />
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-3.5">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-[var(--text-secondary)]">
                     Department
                   </label>
-                  <div className="flex h-[42px] items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3.5 text-sm font-medium text-[var(--text-primary)]">
+                  <div className="flex min-h-[42px] items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-3.5 py-2 text-sm font-medium leading-snug text-[var(--text-primary)]">
                     {BCA_DEPARTMENT.code} — {BCA_DEPARTMENT.name}
                   </div>
                   <input type="hidden" {...profileForm.register('departmentId')} />

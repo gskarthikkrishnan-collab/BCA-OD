@@ -13,9 +13,28 @@ service cloud.firestore {
     }
 
     function isFacultyEmail() {
-      return isSignedIn() && request.auth.token.email in [
-        'karthikkrishnangs@gmail.com'
-      ];
+      return isSignedIn() && (
+        request.auth.token.email in [
+          'karthikkrishnangs@gmail.com',
+          'sumanseervi30628@gmail.com'
+        ] ||
+        (
+          exists(/databases/$(database)/documents/systemSettings/global) &&
+          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('facultyEmails', [])
+        )
+      );
+    }
+
+    function isLabAssistantEmail() {
+      return isSignedIn() && (
+        request.auth.token.email in [
+          'coderkarthik01@gmail.com'
+        ] ||
+        (
+          exists(/databases/$(database)/documents/systemSettings/global) &&
+          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('labAssistantEmails', [])
+        )
+      );
     }
 
     function isAlphaDomain() {
@@ -23,11 +42,15 @@ service cloud.firestore {
     }
 
     function isAuthorizedEmail() {
-      return isHodEmail() || isFacultyEmail() || isAlphaDomain();
+      return isHodEmail() || isFacultyEmail() || isLabAssistantEmail() || isAlphaDomain();
     }
 
     function expectedRoleForEmail() {
-      return isHodEmail() ? 'hod' : (isFacultyEmail() ? 'faculty' : 'student');
+      return isHodEmail()
+        ? 'hod'
+        : (isFacultyEmail()
+            ? 'faculty'
+            : (isLabAssistantEmail() ? 'lab_assistant' : 'student'));
     }
 
     function currentUserDoc() {
@@ -206,6 +229,7 @@ service cloud.firestore {
       allow read: if isActiveUser() && (
         resource.data.studentId == request.auth.uid ||
         (hasRole('faculty') && resource.data.departmentId == 'dept_bca') ||
+        (hasRole('lab_assistant') && resource.data.departmentId == 'dept_bca') ||
         (hasRole('hod') && resource.data.departmentId == 'dept_bca')
       );
 
@@ -235,34 +259,13 @@ service cloud.firestore {
             validSportsOdFields(request.resource.data)
           )
         ) ||
-        // Student post-approval Event Participation / Sports completion certificate submission
-        (
-          hasRole('student') &&
-          resource.data.studentId == request.auth.uid &&
-          resource.data.status == 'approved' &&
-          resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
-          resource.data.get('completionVerificationRequired', false) == true &&
-          request.resource.data.status == 'approved' &&
-          request.resource.data.completionStatus == 'submitted' &&
-          sameImmutableOdTypeFields() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'completionStatus',
-            'completionAttachments',
-            'completionNotes',
-            'completionSubmittedAt',
-            'certificateAvailability',
-            'sportsResult',
-            'sportsResultDetail',
-            'updatedAt'
-          ])
-        ) ||
-        // Faculty / Assigned Staff / Coordinator review
+        // Initial Faculty / Assigned Staff / Coordinator review -> partially_approved (or rejected)
         (
           hasRole('faculty') &&
           resource.data.studentId != request.auth.uid &&
           resource.data.departmentId == 'dept_bca' &&
           resource.data.status in ['pending_coordinator', 'pending_faculty', 'pending_hod'] &&
-          request.resource.data.status in ['pending_faculty', 'approved', 'rejected_by_faculty'] &&
+          request.resource.data.status in ['pending_faculty', 'partially_approved', 'approved', 'rejected_by_faculty'] &&
           sameImmutableOdTypeFields() &&
           (
             (
@@ -286,71 +289,68 @@ service cloud.firestore {
             )
           )
         ) ||
-        // Faculty / Assigned Staff / Coordinator Event & Sports completion verification after approval
+        // Staff-controlled Event Completion Confirmation (partially_approved -> approved)
         (
-          hasRole('faculty') &&
+          (hasRole('lab_assistant') || hasRole('faculty') || hasRole('hod')) &&
+          resource.data.studentId != request.auth.uid &&
+          resource.data.departmentId == 'dept_bca' &&
+          resource.data.status == 'partially_approved' &&
+          request.resource.data.status == 'approved' &&
+          request.resource.data.completionStatus == 'verified' &&
+          sameImmutableOdTypeFields()
+        ) ||
+        // Faculty / Lab Assistant / HOD completion proof upload & verification metadata update
+        (
+          (hasRole('faculty') || hasRole('lab_assistant')) &&
           resource.data.studentId != request.auth.uid &&
           resource.data.departmentId == 'dept_bca' &&
           resource.data.status == 'approved' &&
-          resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
-          resource.data.get('completionVerificationRequired', false) == true &&
           request.resource.data.status == 'approved' &&
           request.resource.data.completionStatus in ['verified', 'pending'] &&
           sameImmutableOdTypeFields() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
             'completionStatus',
+            'completionMethod',
+            'completionMethodLabel',
+            'completionWithoutProofReason',
+            'completionEventGroupKey',
+            'completionAttachments',
             'completionVerifiedBy',
             'completionVerifiedByName',
+            'completionVerifiedByRole',
             'completionVerifiedAt',
             'completionReviewNotes',
+            'approvedAt',
+            'approvalRef',
+            'verificationToken',
             'updatedAt'
           ])
         ) ||
-        // HOD review or completion verification
+        // HOD full override authority (any status, any fields in dept_bca)
         (
           hasRole('hod') &&
-          resource.data.studentId != request.auth.uid &&
-          resource.data.departmentId == 'dept_bca' &&
-          sameImmutableOdTypeFields() &&
-          (
-            (
-              resource.data.status in ['pending_coordinator', 'pending_faculty', 'pending_hod'] &&
-              request.resource.data.status in ['pending_faculty', 'approved', 'rejected_by_hod']
-            ) ||
-            (
-              resource.data.status == 'approved' &&
-              resource.data.get('odType', 'event_participation') in ['event_participation', 'sports'] &&
-              resource.data.get('completionVerificationRequired', false) == true &&
-              request.resource.data.status == 'approved' &&
-              request.resource.data.completionStatus in ['verified', 'pending'] &&
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'completionStatus',
-                'completionVerifiedBy',
-                'completionVerifiedByName',
-                'completionVerifiedAt',
-                'completionReviewNotes',
-                'updatedAt'
-              ])
-            )
-          )
+          resource.data.departmentId == 'dept_bca'
         )
       );
 
       allow delete: if isActiveUser() &&
-        resource.data.studentId == request.auth.uid &&
-        resource.data.status == 'draft';
+        hasRole('hod') &&
+        resource.data.departmentId == 'dept_bca';
     }
 
-    // Append-only approval history
+    // Append-only approval history (HOD may delete for cleanup)
     match /approvalHistory/{entryId} {
       allow read: if isActiveUser() && (
         hasRole('hod') ||
         hasRole('faculty') ||
+        hasRole('lab_assistant') ||
         resource.data.studentId == request.auth.uid
       );
       allow create: if isActiveUser() &&
         request.resource.data.reviewerId == request.auth.uid;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isActiveUser() && hasRole('hod');
     }
 
     // Notifications
@@ -363,20 +363,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Sanitized public verification records for QR scanning (written by Faculty or HOD upon approval)
+    // Sanitized public verification records for QR scanning
+    // Faculty/Lab Assistant may only write approved status; HOD has full read/create/update/delete.
     match /publicVerifications/{refCode} {
       allow read: if true;
-      allow create, update: if isActiveUser() &&
-        (hasRole('hod') || hasRole('faculty')) &&
-        request.resource.data.status == 'approved';
-      allow delete: if false;
+      allow create, update: if isActiveUser() && (
+        hasRole('hod') ||
+        (
+          (hasRole('faculty') || hasRole('lab_assistant')) &&
+          request.resource.data.status == 'approved'
+        )
+      );
+      allow delete: if isActiveUser() && hasRole('hod');
     }
 
     // Customizable Report Builder: Templates (Built-in handled statically + custom/uploaded in Firestore)
     match /reportTemplates/{templateId} {
       allow read: if isActiveUser() && (
         resource.data.ownerId == request.auth.uid ||
-        ((hasRole('faculty') || hasRole('hod')) && resource.data.departmentId == 'dept_bca') ||
+        ((hasRole('faculty') || hasRole('hod') || hasRole('lab_assistant')) && resource.data.departmentId == 'dept_bca') ||
         (hasRole('student') && resource.data.departmentId == 'dept_bca' && resource.data.studentAllowed == true)
       );
       allow create, update: if isActiveUser() &&
@@ -393,7 +398,7 @@ service cloud.firestore {
     match /reportPresets/{presetId} {
       allow read: if isActiveUser() && (
         resource.data.ownerId == request.auth.uid ||
-        (resource.data.isShared == true && resource.data.departmentId == 'dept_bca' && (hasRole('faculty') || hasRole('hod')))
+        (resource.data.isShared == true && resource.data.departmentId == 'dept_bca' && (hasRole('faculty') || hasRole('hod') || hasRole('lab_assistant')))
       );
       allow create, update: if isActiveUser() &&
         request.resource.data.departmentId == 'dept_bca' &&

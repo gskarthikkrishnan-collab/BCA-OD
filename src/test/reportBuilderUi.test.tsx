@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { StudentMultiSelector } from '@/components/reports/StudentMultiSelector';
 import { ReportsPage } from '@/pages/shared/ReportsPage';
-import { BUILTIN_REPORT_TEMPLATES } from '@/lib/reporting/reportCatalog';
+import { BUILTIN_REPORT_TEMPLATES, buildDefaultColumnsForDataset } from '@/lib/reporting/reportCatalog';
+import { assertUserCanRunReportConfig } from '@/lib/reporting/reportAuthorization';
 import { TEST_REQUESTS, TEST_USERS } from './fixtures';
 import type { UserProfile } from '@/types/domain';
 
@@ -41,7 +42,7 @@ vi.mock('@/hooks/useReports', () => ({
   useGenerateReportMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-describe('Report Builder UI (Student My Reports & Staff Universal Builder)', () => {
+describe('Report Builder UI (Staff Universal Builder)', () => {
   beforeEach(() => {
     mockCurrentUser = TEST_USERS.hod;
   });
@@ -75,7 +76,7 @@ describe('Report Builder UI (Student My Reports & Staff Universal Builder)', () 
     expect(onChangeMultiple).toHaveBeenCalledWith(['stu_1', 'stu_7']);
   });
 
-  it('renders HOD Universal Report Builder with official templates, department scope, preview & dual download actions', () => {
+  it('renders HOD Universal Report Builder across 3 calm steps with templates, scope, preview & downloads', () => {
     mockCurrentUser = TEST_USERS.hod;
     render(
       <MemoryRouter>
@@ -85,29 +86,48 @@ describe('Report Builder UI (Student My Reports & Staff Universal Builder)', () 
       </MemoryRouter>,
     );
 
+    // Step 1: Scope & Filters
     expect(screen.getByText('Universal Report Builder')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entire Department' })).toBeInTheDocument();
     expect(screen.getByText('Class & Dept Stats')).toBeInTheDocument();
-    expect(screen.getAllByText('Student Achievement File — 2024–25 Odd').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('AASC ISO F16 — Students Co-curricular Activities')).toBeInTheDocument();
+
+    // Step 2: Template & Columns
+    fireEvent.click(screen.getByRole('tab', { name: /Template & Columns/i }));
+    expect(
+      screen.getAllByText('Student Achievement File (All Academic Periods)').length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByText('AASC ISO F16 — Students Co-curricular Activities'),
+    ).toBeInTheDocument();
+
+    // Step 3: Preview & Export
+    fireEvent.click(screen.getByRole('tab', { name: /Preview & Export/i }));
     expect(screen.getByRole('button', { name: /Download Blank Template/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Generate & Download Report/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Save Preset/i })).toBeInTheDocument();
   });
 
-  it('restricts Student My Reports view from department scopes and statistical aggregates', () => {
-    mockCurrentUser = TEST_USERS.student;
-    render(
-      <MemoryRouter>
-        <ToastProvider>
-          <ReportsPage />
-        </ToastProvider>
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText('My Reports')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Entire Department' })).toBeNull();
-    expect(screen.queryByText('Class & Dept Stats')).toBeNull();
-    expect(screen.getByRole('button', { name: /Download Blank Template/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Generate & Download Report/i })).toBeInTheDocument();
+  it('blocks students from generating reports in reportAuthorization', () => {
+    const tpl = BUILTIN_REPORT_TEMPLATES[0]!;
+    expect(() =>
+      assertUserCanRunReportConfig(
+        TEST_USERS.student,
+        {
+          dataset: 'all_od',
+          scope: { mode: 'self', departmentId: TEST_USERS.student.departmentId },
+          columns: buildDefaultColumnsForDataset('all_od', tpl),
+          sortBy: 'odDate',
+          sortDirection: 'desc',
+          grouping: 'none',
+          sheetMode: 'consolidated',
+          includeSerialNumbers: true,
+          dateFormat: 'DD/MM/YYYY',
+          includeProofLinks: true,
+          templateId: tpl.id,
+          format: 'xlsx',
+        },
+        tpl,
+      ),
+    ).toThrow('Report generation is available to authorized staff only.');
   });
 });

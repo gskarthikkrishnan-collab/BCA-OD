@@ -309,12 +309,18 @@ export function extractFieldValueFromOd(
       return isSports ? orEmpty(req.representationLevel) : emptyValueText;
     case 'participationStatus':
       if (isInternal) return 'Internal Task (Proof Exempt)';
+      if (req.status === 'partially_approved') {
+        return 'Partially Approved · Awaiting Event Completion Confirmation';
+      }
       if (req.status !== 'approved') return req.status.replace(/_/g, ' ');
+      if (req.completionMethod === 'without_documents') {
+        return 'Completed (Approved Without Documents)';
+      }
       return req.completionStatus === 'verified'
         ? 'Completed & Verified'
         : req.completionStatus === 'submitted'
           ? 'Certificate Submitted'
-          : 'Approved / Pending Proof';
+          : 'Approved / Completed';
     case 'prizePosition':
       if (isInternal) return emptyValueText;
       return isSports ? orEmpty(req.sportsResult) : orEmpty(req.completionNotes ? 'Participated' : '');
@@ -336,6 +342,12 @@ export function extractFieldValueFromOd(
         : 'Expected';
     case 'verificationStatus':
       if (isInternal) return 'Proof not required';
+      if (req.status === 'partially_approved') {
+        return 'Awaiting Event Completion Confirmation';
+      }
+      if (req.completionMethod === 'without_documents') {
+        return 'Approved Without Documents';
+      }
       if (isSports && !req.completionVerificationRequired) return 'Not required';
       return req.completionStatus ?? 'pending';
     case 'verificationDate':
@@ -406,17 +418,17 @@ export function extractFieldValueFromOd(
 export const BUILTIN_REPORT_TEMPLATES: ReportTemplate[] = [
   {
     id: 'student_achievement_2024_25_odd',
-    name: 'Student Achievement File — 2024–25 Odd',
+    name: 'Student Achievement File (All Academic Periods)',
     description: 'Official institutional student achievement log grouped with prize outcomes and verification status.',
     kind: 'builtin',
     datasetHint: 'student_achievements',
     departmentId: BCA_DEPARTMENT.id,
     isShared: true,
     studentAllowed: true,
-    reportTitle: 'STUDENT ACHIEVEMENT & CO-CURRICULAR RECORD (2024–25 ODD)',
+    reportTitle: 'STUDENT ACHIEVEMENT & CO-CURRICULAR RECORD',
     institutionName: DEFAULT_SYSTEM_SETTINGS.institutionName,
     departmentName: BCA_DEPARTMENT.name,
-    docCode: 'BCA / ACH / 2024-25 ODD',
+    docCode: 'BCA / ACH / RECORD',
     headerSubtitle: 'Verified Event Participation, Prizes, Sports & Student Certificates',
     showLogo: true,
     footerText: 'Generated via Digital OD Management System · Verified Academic Records',

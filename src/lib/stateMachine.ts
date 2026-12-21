@@ -2,9 +2,23 @@ import type { OdRequest, OdStatus, UserProfile } from '@/types/domain';
 
 export const ALLOWED_TRANSITIONS: Record<OdStatus, readonly OdStatus[]> = {
   draft: ['pending_faculty', 'pending_coordinator'],
-  pending_coordinator: ['pending_faculty', 'pending_hod', 'approved', 'rejected_by_faculty', 'rejected_by_hod'],
-  pending_faculty: ['approved', 'rejected_by_faculty', 'rejected_by_hod', 'pending_hod'],
-  pending_hod: ['approved', 'rejected_by_hod', 'rejected_by_faculty'],
+  pending_coordinator: [
+    'pending_faculty',
+    'pending_hod',
+    'partially_approved',
+    'approved',
+    'rejected_by_faculty',
+    'rejected_by_hod',
+  ],
+  pending_faculty: [
+    'partially_approved',
+    'approved',
+    'rejected_by_faculty',
+    'rejected_by_hod',
+    'pending_hod',
+  ],
+  pending_hod: ['partially_approved', 'approved', 'rejected_by_hod', 'rejected_by_faculty'],
+  partially_approved: ['approved'],
   approved: [],
   rejected_by_faculty: [],
   rejected_by_hod: [],
@@ -53,6 +67,38 @@ export function assertTransitionAuthorized({
     );
   }
 
+  // Full override authority for active department HOD across all statuses
+  const isDepartmentHod =
+    actor.role === 'hod' &&
+    actor.departmentId === request.departmentId &&
+    actor.uid !== request.studentId;
+
+  if (isDepartmentHod) {
+    const hodAllowedTargets: readonly OdStatus[] = [
+      'pending_faculty',
+      'partially_approved',
+      'approved',
+      'rejected_by_hod',
+      'rejected_by_faculty',
+    ];
+    if (!hodAllowedTargets.includes(nextStatus)) {
+      throw new ApprovalStateError(
+        'INVALID_TRANSITION',
+        `HOD override to "${nextStatus}" is not permitted.`,
+      );
+    }
+    if (
+      (nextStatus === 'rejected_by_hod' || nextStatus === 'rejected_by_faculty') &&
+      (!rejectionReason || rejectionReason.trim().length < 5)
+    ) {
+      throw new ApprovalStateError(
+        'REJECTION_REASON_REQUIRED',
+        'A clear rejection reason (at least 5 characters) is required.',
+      );
+    }
+    return;
+  }
+
   if (!isValidStatusTransition(request.status, nextStatus)) {
     throw new ApprovalStateError(
       'INVALID_TRANSITION',
@@ -88,6 +134,20 @@ export function assertTransitionAuthorized({
       'REJECTION_REASON_REQUIRED',
       'A clear rejection reason (at least 5 characters) is required.',
     );
+  }
+
+  // Event completion confirmation stage (partially_approved -> approved)
+  if (request.status === 'partially_approved' && nextStatus === 'approved') {
+    const canComplete =
+      (actor.role === 'lab_assistant' || actor.role === 'faculty' || actor.role === 'hod') &&
+      actor.departmentId === request.departmentId;
+    if (!canComplete) {
+      throw new ApprovalStateError(
+        'FORBIDDEN_COMPLETION',
+        'Only an authorized Lab Assistant, Faculty member, or HOD may confirm event completion.',
+      );
+    }
+    return;
   }
 
   // Coordinator verification stage (when multi-stage Sports workflow is configured)
@@ -172,17 +232,24 @@ export function getStatusMeta(status: OdStatus): StatusMetadata {
     case 'pending_faculty':
     case 'pending_hod':
       return {
-        label: 'Pending Review',
+        label: 'Pending Approval',
         shortLabel: 'Pending',
         tone: 'pending',
-        description: 'Awaiting approval from Faculty / Staff or HOD.',
+        description: 'Awaiting initial approval from Faculty / Staff or HOD.',
+      };
+    case 'partially_approved':
+      return {
+        label: 'Partially Approved',
+        shortLabel: 'Partial',
+        tone: 'pending',
+        description: 'Awaiting Event Completion Confirmation from Lab Assistant or Faculty.',
       };
     case 'approved':
       return {
-        label: 'Approved',
-        shortLabel: 'Approved',
+        label: 'Fully Approved / Completed',
+        shortLabel: 'Completed',
         tone: 'approved',
-        description: 'Officially approved. Digital OD pass is ready to download.',
+        description: 'Event completion confirmed. Official Digital OD pass is ready to download.',
       };
     case 'rejected_by_faculty':
       return {

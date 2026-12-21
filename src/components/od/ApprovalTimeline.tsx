@@ -24,6 +24,7 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
   const isRejected = status === 'rejected_by_faculty' || status === 'rejected_by_hod';
   const isPendingCoord = status === 'pending_coordinator';
   const isPendingReview = status === 'pending_faculty' || status === 'pending_hod';
+  const isPartiallyApproved = status === 'partially_approved';
   const isInternal = request.odType === 'internal_department_work';
   const isSports = request.odType === 'sports';
 
@@ -38,6 +39,15 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
         : isRejected
           ? 'rejected'
           : 'done';
+
+  const completionStageState: TimelineStep['state'] =
+    status === 'approved'
+      ? 'done'
+      : isPartiallyApproved
+        ? 'current'
+        : isRejected
+          ? 'rejected'
+          : 'pending';
 
   const finalState: TimelineStep['state'] =
     status === 'approved' ? 'done' : isRejected ? 'rejected' : 'pending';
@@ -57,9 +67,9 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
   const steps: TimelineStep[] = [
     {
       key: 'submitted',
-      label: 'Submitted',
+      label: status === 'draft' ? 'Draft Saved' : 'Submitted',
       state: status === 'draft' ? 'current' : 'done',
-      timestamp: request.submittedAt,
+      timestamp: request.submittedAt ?? (status === 'draft' ? request.createdAt : undefined),
       actor: request.studentSnapshot.name,
     },
     ...(showCoordinatorStage
@@ -81,49 +91,44 @@ export function ApprovalTimeline({ request, compact = false }: ApprovalTimelineP
     {
       key: 'review',
       label: isInternal
-        ? 'Assigned Faculty / HOD'
+        ? 'Initial Approval (Faculty / HOD)'
         : isSports
-          ? 'Faculty / HOD Approval'
-          : 'Staff / HOD Review',
+          ? 'Initial Approval (Faculty / HOD)'
+          : 'Initial Approval (Staff / HOD)',
       state: reviewState,
-      timestamp: reviewedAt,
+      timestamp: reviewedAt ?? request.partiallyApprovedAt,
       actor: reviewerName,
       note: reviewerNote,
     },
     {
+      key: 'completion',
+      label: 'Event Completion Confirmation',
+      state: completionStageState,
+      timestamp: request.completionVerifiedAt ?? request.completionSubmittedAt,
+      actor:
+        status === 'approved'
+          ? `${request.completionVerifiedByName ?? reviewerName}${
+              request.completionVerifiedByRole
+                ? ` (${request.completionVerifiedByRole.replace('_', ' ')})`
+                : ''
+            }${request.completionMethodLabel ? ` · ${request.completionMethodLabel}` : ''}`
+          : isPartiallyApproved
+            ? 'Awaiting Event Completion Confirmation (Lab Assistant / Faculty)'
+            : isRejected
+              ? 'Closed'
+              : 'Pending initial approval',
+      note:
+        request.completionMethod === 'without_documents' && request.completionWithoutProofReason
+          ? `Reason (No Files): ${request.completionWithoutProofReason}`
+          : request.completionReviewNotes,
+    },
+    {
       key: 'approved',
-      label: isRejected ? 'Closed' : 'Approved',
+      label: isRejected ? 'Closed' : 'Fully Approved / Completed',
       state: finalState,
       timestamp: request.approvedAt,
       actor: request.approvalRef ? `Ref ${request.approvalRef}` : undefined,
     },
-    ...(!isInternal &&
-    (isSports ? Boolean(request.completionVerificationRequired) : request.completionVerificationRequired !== false) &&
-    status === 'approved'
-      ? [
-          {
-            key: 'completion',
-            label: isSports ? 'Completion Verification' : 'Participation Certificate',
-            state:
-              request.completionStatus === 'verified'
-                ? ('done' as const)
-                : ('current' as const),
-            timestamp: request.completionVerifiedAt ?? request.completionSubmittedAt,
-            actor:
-              request.completionStatus === 'verified'
-                ? (request.completionVerifiedByName ??
-                    (isSports ? request.sportsCoordinatorName : 'Faculty / HOD'))
-                : request.completionStatus === 'submitted'
-                  ? isSports
-                    ? 'Awaiting Coordinator Check'
-                    : 'Awaiting Staff Verification'
-                  : isSports
-                    ? 'Post-event proof required'
-                    : 'Upload post-event certificate',
-            note: request.completionReviewNotes,
-          },
-        ]
-      : []),
   ];
 
   if (compact) {

@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { dataRepository } from '@/services/dataRepository';
 import { isFirebaseConfigured } from '@/services/firebase/config';
+import type { HodOverrideTargetStatus } from '@/services/firebase/odService';
 import type {
   AttachmentRecord,
   CertificateAvailability,
+  CompletionMethod,
   NewOdFormPayload,
   OdRequest,
   SportsResultType,
@@ -147,6 +149,33 @@ export function useSubmitSportsCompletionMutation() {
   });
 }
 
+export function useCompleteOdRequestsMutation() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      requestIds: string[];
+      method: CompletionMethod;
+      attachments?: AttachmentRecord[];
+      withoutProofReason?: string;
+      notes?: string;
+      eventGroupKey?: string;
+    }) => {
+      if (!user) throw new Error('Must be signed in to confirm event completion.');
+      return dataRepository.completeOdRequests(user, input);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['odRequests'] });
+      variables.requestIds.forEach((id) => {
+        queryClient.invalidateQueries({ queryKey: ['odRequest', id] });
+        queryClient.invalidateQueries({ queryKey: ['approvalHistory', id] });
+      });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
 export function useVerifySportsCompletionMutation() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -164,6 +193,50 @@ export function useVerifySportsCompletionMutation() {
       queryClient.invalidateQueries({ queryKey: ['odRequests'] });
       queryClient.invalidateQueries({ queryKey: ['odRequest', variables.requestId] });
       queryClient.invalidateQueries({ queryKey: ['approvalHistory', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useHodOverrideOdMutation() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      requestId,
+      nextStatus,
+      comments,
+    }: {
+      requestId: string;
+      nextStatus: HodOverrideTargetStatus;
+      comments?: string;
+    }) => {
+      if (!user) throw new Error('Must be signed in as HOD to override OD status.');
+      return dataRepository.hodOverrideOdStatus(user, requestId, nextStatus, comments);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['odRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['odRequest', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['approvalHistory', variables.requestId] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useDeleteOdMutation() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (requestId: string) => {
+      if (!user) throw new Error('Must be signed in as HOD to delete OD requests.');
+      return dataRepository.deleteOdRequest(user, requestId);
+    },
+    onSuccess: (_data, requestId) => {
+      queryClient.invalidateQueries({ queryKey: ['odRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['odRequest', requestId] });
+      queryClient.invalidateQueries({ queryKey: ['approvalHistory', requestId] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
   });

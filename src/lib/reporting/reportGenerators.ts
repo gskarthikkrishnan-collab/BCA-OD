@@ -343,13 +343,18 @@ function wrapTextToLines(text: string, font: PDFFont, fontSize: number, maxWidth
       if (font.widthOfTextAtSize(word, fontSize) <= maxWidth) {
         current = word;
       } else {
-        // Hard clip very long tokens (register IDs / URLs)
-        let clipped = word;
-        while (clipped.length > 3 && font.widthOfTextAtSize(`${clipped}…`, fontSize) > maxWidth) {
-          clipped = clipped.slice(0, -1);
+        // Wrap long unbreakable tokens (OD refs, dates, IDs) across lines without losing characters
+        let chunk = '';
+        for (const char of word) {
+          const nextChunk = `${chunk}${char}`;
+          if (chunk && font.widthOfTextAtSize(nextChunk, fontSize) > maxWidth) {
+            lines.push(chunk);
+            chunk = char;
+          } else {
+            chunk = nextChunk;
+          }
         }
-        lines.push(`${clipped}…`);
-        current = '';
+        current = chunk;
       }
     }
   }
@@ -374,8 +379,22 @@ async function generatePdfBytes(
   const pageHeight = pageSize[1];
   const tableWidth = pageWidth - margin * 2;
 
-  const weightSum = cols.reduce((s, c) => s + (c.width ?? 16), 0) || 1;
-  const colWidths = cols.map((c) => ((c.width ?? 16) / weightSum) * tableWidth);
+  const colWeights = cols.map((c) => {
+    const base = c.width ?? 16;
+    if (c.fieldId === 'odRequestNumber') return Math.max(base, 26);
+    if (
+      c.fieldId === 'approvalDate' ||
+      c.fieldId === 'odDate' ||
+      c.fieldId === 'eventDate' ||
+      c.fieldId === 'verificationDate' ||
+      c.fieldId === 'requestedDate'
+    ) {
+      return Math.max(base, 18);
+    }
+    return base;
+  });
+  const weightSum = colWeights.reduce((s, w) => s + w, 0) || 1;
+  const colWidths = colWeights.map((w) => (w / weightSum) * tableWidth);
 
   const ink = rgb(0.09, 0.09, 0.09);
   const muted = rgb(0.45, 0.45, 0.48);
@@ -385,7 +404,8 @@ async function generatePdfBytes(
   const zebraFill = rgb(0.97, 0.975, 0.985);
 
   const todayStr = formatReportDate(new Date().toISOString(), template.dateFormat);
-  const fontSize = Math.min(9.5, Math.max(7, (template.fontSize || 10) - 1.5));
+  const basePdfFont = Math.min(9.5, Math.max(7, (template.fontSize || 10) - 1.5));
+  const fontSize = cols.length >= 10 ? Math.min(basePdfFont, 7.2) : cols.length >= 8 ? Math.min(basePdfFont, 8) : basePdfFont;
   const pages: PDFPage[] = [];
 
   const createPageWithHeader = (groupTitle?: string): { page: PDFPage; y: number } => {
@@ -444,7 +464,7 @@ async function generatePdfBytes(
     });
     let x = margin;
     cols.forEach((col, i) => {
-      const lines = wrapTextToLines(col.header, fontBold, fontSize, Math.max(12, colWidths[i]! - 8));
+      const lines = wrapTextToLines(col.header, fontBold, fontSize, Math.max(12, colWidths[i]! - 4));
       page.drawText(lines[0] ?? col.header, {
         x: x + 4,
         y: y - 1,
@@ -489,7 +509,7 @@ async function generatePdfBytes(
         const raw = String(
           rowObj.values[col.fieldId] ?? (template.showEmptyValues ? template.emptyValueText : ''),
         );
-        return wrapTextToLines(raw, fontRegular, fontSize, Math.max(12, colWidths[i]! - 8)).slice(0, 3);
+        return wrapTextToLines(raw, fontRegular, fontSize, Math.max(12, colWidths[i]! - 4)).slice(0, 4);
       });
       const maxLines = Math.max(1, ...wrappedCols.map((l) => l.length));
       const rowHeight = maxLines * (fontSize + 3) + 8;

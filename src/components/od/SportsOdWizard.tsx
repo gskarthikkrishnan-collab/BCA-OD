@@ -227,6 +227,19 @@ export function SportsOdWizard({
       .map((item) => item.trim())
       .filter(Boolean);
 
+  const scrollToFirstError = () => {
+    window.setTimeout(() => {
+      const container = topRef.current;
+      const target =
+        container?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+        container?.querySelector<HTMLElement>('[role="alert"]');
+      if (target) {
+        target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (typeof target.focus === 'function') target.focus({ preventScroll: true });
+      }
+    }, 30);
+  };
+
   const validateCurrentStep = (): boolean => {
     setErrors({});
     if (step === 0) {
@@ -238,6 +251,7 @@ export function SportsOdWizard({
           if (!fieldErrs[path]) fieldErrs[path] = issue.message;
         });
         setErrors(fieldErrs);
+        scrollToFirstError();
         return false;
       }
     }
@@ -254,6 +268,7 @@ export function SportsOdWizard({
           if (!fieldErrs[path]) fieldErrs[path] = issue.message;
         });
         setErrors(fieldErrs);
+        scrollToFirstError();
         return false;
       }
     }
@@ -1116,7 +1131,7 @@ export function SportsOdWizard({
                   <span className="text-[var(--text-secondary)]">OD Period</span>
                   <span className="text-right font-medium text-[var(--text-primary)]">
                     {formatDateRange(form.odStartDate, form.odEndDate)} ·{' '}
-                    {durationLabel(form.durationType)}
+                    {durationLabel(form.durationType)} · {form.startTime}–{form.endTime}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">

@@ -57,7 +57,11 @@ export function ProfilePage() {
             <p className="truncate text-xs text-[var(--text-secondary)]">{user.email}</p>
             <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[var(--text-primary)]">
               <Shield className="h-3 w-3" />
-              {user.role === 'faculty' ? 'Faculty / Staff' : user.role}
+              {user.role === 'faculty'
+                ? 'Faculty / Staff'
+                : user.role === 'lab_assistant'
+                  ? 'Lab Assistant'
+                  : user.role}
             </span>
           </div>
         </div>

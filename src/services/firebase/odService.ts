@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -15,8 +16,11 @@ import {
 import { getFirebaseClients } from './config';
 import {
   ensureDepartmentsInitialized,
+  fetchAllDepartmentUsers,
   fetchFacultyDirectory,
+  fetchLabAssistantDirectory,
   fetchStaffDirectory,
+  firebaseUpdateRoleAllowlist,
   subscribeStaffDirectory,
 } from './authService';
 import { BCA_DEPARTMENT, DEFAULT_SYSTEM_SETTINGS } from '@/lib/seedData';
@@ -33,6 +37,7 @@ import type {
   ApprovalHistoryEntry,
   AttachmentRecord,
   CertificateAvailability,
+  CompletionMethod,
   Department,
   EventParticipationFormPayload,
   NewOdFormPayload,
@@ -593,7 +598,13 @@ export async function firebaseReviewOdRequest(
   const reqRef = doc(db, 'odRequests', input.requestId);
   const deptSnap = await getDoc(doc(db, 'departments', BCA_DEPARTMENT.id));
   const dept = deptSnap.exists() ? (deptSnap.data() as Department) : null;
-  const settings = await firebaseGetSystemSettings();
+  void dept;
+  let labAssistants: UserProfile[] = [];
+  try {
+    labAssistants = await fetchLabAssistantDirectory(BCA_DEPARTMENT.id);
+  } catch {
+    labAssistants = [];
+  }
   const now = new Date().toISOString();
 
   const updated = await runTransaction(db, async (tx) => {
@@ -622,7 +633,7 @@ export async function firebaseReviewOdRequest(
     } else {
       nextStatus =
         input.decision === 'approve'
-          ? 'approved'
+          ? 'partially_approved'
           : actor.role === 'hod'
             ? 'rejected_by_hod'
             : 'rejected_by_faculty';
@@ -662,48 +673,9 @@ export async function firebaseReviewOdRequest(
 
     const displayTitle = existing.activityName ?? existing.workTitle ?? existing.eventName;
 
-    if (nextStatus === 'approved') {
-      const refCode =
-        existing.approvalRef ??
-        generateApprovalReference(existing.studentSnapshot.departmentCode || dept?.code || 'BCA');
-      patch.approvedAt = now;
-      patch.approvalRef = refCode;
-      patch.verificationToken = `ver_${Math.random().toString(36).slice(2, 10)}`;
-
-      const verificationDoc: PublicVerificationResult = sanitizeFirestoreData({
-        valid: true,
-        requestId: existing.id,
-        approvalRef: refCode,
-        status: 'approved',
-        odType: existing.odType ?? 'event_participation',
-        ...(existing.sportName ? { sportName: existing.sportName } : {}),
-        ...(existing.representationLevel
-          ? { representationLevel: existing.representationLevel }
-          : {}),
-        studentMaskedName: maskStudentName(existing.studentSnapshot.name),
-        registerNumber: existing.studentSnapshot.registerNumber,
-        departmentCode: existing.studentSnapshot.departmentCode,
-        eventName: displayTitle,
-        organizer:
-          existing.odType === 'internal_department_work'
-            ? `Internal Work · ${existing.assignedFacultyName ?? 'BCA Faculty'}`
-            : existing.odType === 'sports'
-              ? `${existing.sportName ?? 'Sports'} · ${existing.organizerName ?? existing.organizer}`
-              : existing.organizer,
-        odStartDate: existing.odStartDate,
-        odEndDate: existing.odEndDate,
-        approvedAt: now,
-        ...(actor.role === 'faculty'
-          ? { facultyApprovedBy: actor.name }
-          : existing.facultyApproverName
-            ? { facultyApprovedBy: existing.facultyApproverName }
-            : existing.coordinatorVerifiedByName
-              ? { facultyApprovedBy: existing.coordinatorVerifiedByName }
-              : {}),
-        ...(actor.role === 'hod' ? { hodApprovedBy: actor.name } : {}),
-        institutionName: settings.institutionName,
-      });
-      tx.set(doc(db, 'publicVerifications', refCode), verificationDoc);
+    if (nextStatus === 'partially_approved') {
+      patch.partiallyApprovedAt = now;
+      patch.completionStatus = 'pending';
     } else if (input.decision === 'reject' && input.comments?.trim()) {
       patch.rejectionReason = input.comments.trim();
     }
@@ -727,6 +699,8 @@ export async function firebaseReviewOdRequest(
               : 'approved',
         previousStatus: existing.status,
         newStatus: nextStatus,
+        eventName: displayTitle,
+        associatedStudents: [`${existing.studentSnapshot.name} (${existing.studentSnapshot.registerNumber})`],
         ...(input.comments?.trim() ? { comments: input.comments.trim() } : {}),
         timestamp: now,
       }),
@@ -737,21 +711,44 @@ export async function firebaseReviewOdRequest(
       userId: existing.studentId,
       requestId: existing.id,
       title:
-        nextStatus === 'approved'
-          ? 'OD Approved · Ready to Download'
+        nextStatus === 'partially_approved'
+          ? 'OD Partially Approved · Awaiting Event Completion'
           : nextStatus === 'pending_faculty'
             ? 'Sports Coordinator Verified'
             : `Request Declined (${actor.role === 'hod' ? 'HOD' : 'Staff'})`,
       message:
-        nextStatus === 'approved'
-          ? `${actor.name} approved your OD for "${displayTitle}" (${patch.approvalRef}).`
+        nextStatus === 'partially_approved'
+          ? `${actor.name} granted initial approval for "${displayTitle}". Awaiting Event Completion Confirmation from Lab Assistant or Faculty.`
           : nextStatus === 'pending_faculty'
-            ? `${actor.name} verified your Sports OD "${displayTitle}" for final approval.`
+            ? `${actor.name} verified your Sports OD "${displayTitle}" for initial approval.`
             : `"${displayTitle}" was declined: ${input.comments?.trim() ?? 'No reason provided.'}`,
-      type: nextStatus === 'approved' ? 'success' : nextStatus === 'pending_faculty' ? 'info' : 'error',
+      type:
+        nextStatus === 'partially_approved'
+          ? 'info'
+          : nextStatus === 'pending_faculty'
+            ? 'info'
+            : 'error',
       isRead: false,
       createdAt: now,
     });
+
+    if (nextStatus === 'partially_approved') {
+      const completionStaffIds = new Set<string>(labAssistants.map((l) => l.uid));
+      if (existing.assignedFacultyId) completionStaffIds.add(existing.assignedFacultyId);
+      if (existing.sportsCoordinatorId) completionStaffIds.add(existing.sportsCoordinatorId);
+      completionStaffIds.forEach((recipientId) => {
+        if (recipientId === actor.uid || recipientId === existing.studentId) return;
+        tx.set(doc(collection(db, 'notifications')), {
+          userId: recipientId,
+          requestId: existing.id,
+          title: 'Awaiting Event Completion Confirmation',
+          message: `${existing.studentSnapshot.name} (${existing.studentSnapshot.registerNumber}) is partially approved for "${displayTitle}". Confirm completion once the event concludes.`,
+          type: 'warning',
+          isRead: false,
+          createdAt: now,
+        });
+      });
+    }
 
     return { ...existing, ...patch };
   });
@@ -882,6 +879,224 @@ export async function firebaseSubmitSportsCompletion(
 
 export const firebaseSubmitCompletionEvidence = firebaseSubmitSportsCompletion;
 
+export interface CompleteOdRequestsInput {
+  requestIds: string[];
+  method: CompletionMethod;
+  attachments?: AttachmentRecord[];
+  withoutProofReason?: string;
+  notes?: string;
+  eventGroupKey?: string;
+}
+
+export async function firebaseCompleteOdRequests(
+  actor: UserProfile,
+  input: CompleteOdRequestsInput,
+): Promise<OdRequest[]> {
+  const { db } = assertClients();
+
+  if (
+    !actor.isActive ||
+    (actor.role !== 'lab_assistant' && actor.role !== 'faculty' && actor.role !== 'hod')
+  ) {
+    throw new Error('Only authorized Lab Assistant, Faculty, or HOD may confirm event completion.');
+  }
+
+  const uniqueIds = Array.from(new Set(input.requestIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new Error('Select at least one partially approved OD request to complete.');
+  }
+
+  const cleanAttachments = sanitizeFirestoreData(input.attachments ?? []);
+  const cleanReason = input.withoutProofReason?.trim() ?? '';
+  const cleanNotes = input.notes?.trim() ?? '';
+
+  if (input.method === 'with_documents' && cleanAttachments.length === 0) {
+    throw new Error('Upload at least one event completion proof file or choose "No Files – Grant OD".');
+  }
+
+  if (input.method === 'without_documents' && cleanReason.length < 5) {
+    throw new Error('Provide a clear reason (at least 5 characters) for granting OD without documents.');
+  }
+
+  const settings = await firebaseGetSystemSettings();
+  const deptSnap = await getDoc(doc(db, 'departments', BCA_DEPARTMENT.id));
+  const dept = deptSnap.exists() ? (deptSnap.data() as Department) : null;
+  const now = new Date().toISOString();
+  const methodLabel =
+    input.method === 'with_documents' ? 'Approved With Proof' : 'Approved Without Documents';
+
+  const completedResults = await runTransaction(db, async (tx) => {
+    const reqRefs = uniqueIds.map((id) => doc(db, 'odRequests', id));
+    const snaps = await Promise.all(reqRefs.map((ref) => tx.get(ref)));
+
+    const existingList: OdRequest[] = [];
+    for (const snap of snaps) {
+      if (!snap.exists()) {
+        throw new Error('One or more selected OD requests were not found.');
+      }
+      const req = { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
+      const isAttachingProofToApproved =
+        req.status === 'approved' && input.method === 'with_documents';
+
+      if (req.status === 'approved' && !isAttachingProofToApproved) {
+        throw new Error(
+          `OD request for ${req.studentSnapshot.name} is already fully completed (duplicate submission prevented).`,
+        );
+      }
+      if (req.status !== 'partially_approved' && !isAttachingProofToApproved) {
+        throw new Error(
+          `OD request for ${req.studentSnapshot.name} is "${req.status}" and must be Partially Approved before completion.`,
+        );
+      }
+      if (!isAttachingProofToApproved) {
+        assertTransitionAuthorized({
+          request: req,
+          actor,
+          nextStatus: 'approved',
+        });
+      } else if (actor.uid === req.studentId || actor.departmentId !== req.departmentId) {
+        throw new Error(`Not authorized to upload proof for ${req.studentSnapshot.name}.`);
+      }
+      existingList.push(req);
+    }
+
+    const associatedStudents = existingList.map(
+      (r) => `${r.studentSnapshot.name} (${r.studentSnapshot.registerNumber})`,
+    );
+    const attachmentNames = cleanAttachments.map((a) => a.name);
+    const updatedList: OdRequest[] = [];
+
+    for (let i = 0; i < existingList.length; i += 1) {
+      const existing = existingList[i]!;
+      const reqRef = reqRefs[i]!;
+      const displayTitle = existing.activityName ?? existing.workTitle ?? existing.eventName;
+      const refCode =
+        existing.approvalRef ??
+        generateApprovalReference(existing.studentSnapshot.departmentCode || dept?.code || 'BCA');
+
+      const mergedCompletionAttachments =
+        input.method === 'with_documents'
+          ? [...(existing.completionAttachments ?? []), ...cleanAttachments]
+          : existing.completionAttachments ?? [];
+
+      const isAlreadyApproved = existing.status === 'approved';
+      const patch: Partial<OdRequest> = isAlreadyApproved
+        ? {
+            completionStatus: 'verified',
+            completionMethod: input.method,
+            completionMethodLabel: methodLabel,
+            completionVerifiedBy: actor.uid,
+            completionVerifiedByName: actor.name,
+            completionVerifiedByRole: actor.role,
+            completionVerifiedAt: now,
+            ...(input.eventGroupKey ? { completionEventGroupKey: input.eventGroupKey } : {}),
+            ...(input.method === 'with_documents'
+              ? { completionAttachments: mergedCompletionAttachments }
+              : { completionWithoutProofReason: cleanReason }),
+            ...(cleanNotes ? { completionReviewNotes: cleanNotes } : {}),
+            updatedAt: now,
+          }
+        : {
+            status: 'approved',
+            completionStatus: 'verified',
+            completionMethod: input.method,
+            completionMethodLabel: methodLabel,
+            completionVerifiedBy: actor.uid,
+            completionVerifiedByName: actor.name,
+            completionVerifiedByRole: actor.role,
+            completionVerifiedAt: now,
+            approvedAt: now,
+            approvalRef: refCode,
+            verificationToken:
+              existing.verificationToken ?? `ver_${Math.random().toString(36).slice(2, 10)}`,
+            ...(input.eventGroupKey ? { completionEventGroupKey: input.eventGroupKey } : {}),
+            ...(input.method === 'with_documents'
+              ? { completionAttachments: mergedCompletionAttachments }
+              : { completionWithoutProofReason: cleanReason }),
+            ...(cleanNotes ? { completionReviewNotes: cleanNotes } : {}),
+            updatedAt: now,
+          };
+
+      tx.update(reqRef, sanitizeFirestoreData(patch));
+
+      if (!isAlreadyApproved) {
+        const verificationDoc: PublicVerificationResult = sanitizeFirestoreData({
+          valid: true,
+          requestId: existing.id,
+          approvalRef: refCode,
+          status: 'approved',
+          odType: existing.odType ?? 'event_participation',
+          ...(existing.sportName ? { sportName: existing.sportName } : {}),
+          ...(existing.representationLevel
+            ? { representationLevel: existing.representationLevel }
+            : {}),
+          studentMaskedName: maskStudentName(existing.studentSnapshot.name),
+          registerNumber: existing.studentSnapshot.registerNumber,
+          departmentCode: existing.studentSnapshot.departmentCode,
+          eventName: displayTitle,
+          organizer:
+            existing.odType === 'internal_department_work'
+              ? `Internal Work · ${existing.assignedFacultyName ?? 'BCA Faculty'}`
+              : existing.odType === 'sports'
+                ? `${existing.sportName ?? 'Sports'} · ${existing.organizerName ?? existing.organizer}`
+                : existing.organizer,
+          odStartDate: existing.odStartDate,
+          odEndDate: existing.odEndDate,
+          approvedAt: now,
+          ...(existing.facultyApproverName
+            ? { facultyApprovedBy: existing.facultyApproverName }
+            : existing.coordinatorVerifiedByName
+              ? { facultyApprovedBy: existing.coordinatorVerifiedByName }
+              : {}),
+          ...(existing.hodApproverName ? { hodApprovedBy: existing.hodApproverName } : {}),
+          institutionName: settings.institutionName,
+        });
+        tx.set(doc(db, 'publicVerifications', refCode), verificationDoc);
+      }
+
+      tx.set(
+        doc(collection(db, 'approvalHistory')),
+        sanitizeFirestoreData({
+          requestId: existing.id,
+          studentId: existing.studentId,
+          reviewerId: actor.uid,
+          reviewerName: actor.name,
+          reviewerRole: actor.role,
+          action: 'completion_verified',
+          previousStatus: existing.status,
+          newStatus: 'approved',
+          completionMethod: input.method,
+          completionMethodLabel: methodLabel,
+          ...(input.method === 'without_documents' ? { withoutProofReason: cleanReason } : {}),
+          ...(cleanNotes ? { comments: cleanNotes } : {}),
+          eventName: displayTitle,
+          associatedStudents,
+          ...(attachmentNames.length > 0 ? { attachmentNames } : {}),
+          timestamp: now,
+        }),
+      );
+
+      tx.set(doc(collection(db, 'notifications')), {
+        userId: existing.studentId,
+        requestId: existing.id,
+        title: 'OD Fully Approved / Completed',
+        message: `${actor.name} confirmed event completion for "${displayTitle}" (${refCode})${
+          input.method === 'without_documents' ? ' · Approved Without Documents' : ''
+        }. Official OD pass is ready to download.`,
+        type: 'success',
+        isRead: false,
+        createdAt: now,
+      });
+
+      updatedList.push({ ...existing, ...patch });
+    }
+
+    return updatedList;
+  });
+
+  return completedResults;
+}
+
 export async function firebaseVerifySportsCompletion(
   actor: UserProfile,
   input: {
@@ -902,8 +1117,11 @@ export async function firebaseVerifySportsCompletion(
     const existing = { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
     const odType = existing.odType ?? 'event_participation';
 
-    if (!actor.isActive || (actor.role !== 'faculty' && actor.role !== 'hod')) {
-      throw new Error('Only authorized staff or HOD may verify completion.');
+    if (
+      !actor.isActive ||
+      (actor.role !== 'faculty' && actor.role !== 'hod' && actor.role !== 'lab_assistant')
+    ) {
+      throw new Error('Only authorized staff, Lab Assistant, or HOD may verify completion.');
     }
     if (actor.uid === existing.studentId || actor.departmentId !== existing.departmentId) {
       throw new Error('You are not authorized to verify this student request.');
@@ -966,6 +1184,293 @@ export async function firebaseVerifySportsCompletion(
 
 export const firebaseVerifyCompletionEvidence = firebaseVerifySportsCompletion;
 
+export type HodOverrideTargetStatus =
+  | 'pending_faculty'
+  | 'partially_approved'
+  | 'approved'
+  | 'rejected_by_hod';
+
+export async function firebaseHodOverrideOdStatus(
+  actor: UserProfile,
+  input: {
+    requestId: string;
+    nextStatus: HodOverrideTargetStatus;
+    comments?: string;
+  },
+): Promise<OdRequest> {
+  const { db } = assertClients();
+
+  if (!actor.isActive || actor.role !== 'hod') {
+    throw new Error('Only an active Head of Department (HOD) can override OD status.');
+  }
+
+  const settings = await firebaseGetSystemSettings();
+  const reqRef = doc(db, 'odRequests', input.requestId);
+  const now = new Date().toISOString();
+  const cleanComments = input.comments?.trim() ?? '';
+
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(reqRef);
+    if (!snap.exists()) {
+      throw new Error('OD request not found.');
+    }
+    const existing = { ...(snap.data() as Omit<OdRequest, 'id'>), id: snap.id };
+
+    assertTransitionAuthorized({
+      request: existing,
+      actor,
+      nextStatus: input.nextStatus,
+      rejectionReason: input.nextStatus === 'rejected_by_hod' ? cleanComments : undefined,
+    });
+
+    const displayTitle = existing.activityName ?? existing.workTitle ?? existing.eventName;
+
+    const patch: Partial<OdRequest> = {
+      status: input.nextStatus,
+      hodApproverId: actor.uid,
+      hodApproverName: actor.name,
+      hodReviewedAt: now,
+      ...(cleanComments ? { hodComments: cleanComments } : {}),
+      updatedAt: now,
+    };
+
+    const firestoreUpdate: Record<string, unknown> = {
+      ...sanitizeFirestoreData(patch),
+    };
+
+    if (input.nextStatus === 'approved') {
+      const refCode =
+        existing.approvalRef ??
+        generateApprovalReference(existing.studentSnapshot.departmentCode || 'BCA');
+      const verificationToken =
+        existing.verificationToken ?? `ver_${Math.random().toString(36).slice(2, 10)}`;
+
+      patch.approvedAt = now;
+      patch.approvalRef = refCode;
+      patch.verificationToken = verificationToken;
+      patch.completionStatus = 'verified';
+      patch.completionVerifiedBy = actor.uid;
+      patch.completionVerifiedByName = actor.name;
+      patch.completionVerifiedByRole = 'hod';
+      patch.completionVerifiedAt = now;
+      delete patch.rejectionReason;
+
+      firestoreUpdate.approvedAt = now;
+      firestoreUpdate.approvalRef = refCode;
+      firestoreUpdate.verificationToken = verificationToken;
+      firestoreUpdate.completionStatus = 'verified';
+      firestoreUpdate.completionVerifiedBy = actor.uid;
+      firestoreUpdate.completionVerifiedByName = actor.name;
+      firestoreUpdate.completionVerifiedByRole = 'hod';
+      firestoreUpdate.completionVerifiedAt = now;
+      firestoreUpdate.rejectionReason = deleteField();
+
+      const verificationDoc: PublicVerificationResult = sanitizeFirestoreData({
+        valid: true,
+        requestId: existing.id,
+        approvalRef: refCode,
+        status: 'approved',
+        odType: existing.odType ?? 'event_participation',
+        ...(existing.sportName ? { sportName: existing.sportName } : {}),
+        ...(existing.representationLevel
+          ? { representationLevel: existing.representationLevel }
+          : {}),
+        studentMaskedName: maskStudentName(existing.studentSnapshot.name),
+        registerNumber: existing.studentSnapshot.registerNumber,
+        departmentCode: existing.studentSnapshot.departmentCode,
+        eventName: displayTitle,
+        organizer:
+          existing.odType === 'internal_department_work'
+            ? `Internal Work · ${existing.assignedFacultyName ?? 'BCA Faculty'}`
+            : existing.odType === 'sports'
+              ? `${existing.sportName ?? 'Sports'} · ${existing.organizerName ?? existing.organizer}`
+              : existing.organizer,
+        odStartDate: existing.odStartDate,
+        odEndDate: existing.odEndDate,
+        approvedAt: now,
+        ...(existing.facultyApproverName
+          ? { facultyApprovedBy: existing.facultyApproverName }
+          : existing.coordinatorVerifiedByName
+            ? { facultyApprovedBy: existing.coordinatorVerifiedByName }
+            : {}),
+        hodApprovedBy: actor.name,
+        institutionName: settings.institutionName,
+      });
+
+      tx.set(doc(db, 'publicVerifications', refCode), verificationDoc);
+    } else if (input.nextStatus === 'rejected_by_hod') {
+      patch.rejectionReason = cleanComments;
+      firestoreUpdate.rejectionReason = cleanComments;
+
+      if (existing.approvalRef) {
+        tx.set(
+          doc(db, 'publicVerifications', existing.approvalRef),
+          {
+            valid: false,
+            status: 'rejected_by_hod',
+          },
+          { merge: true },
+        );
+      }
+    } else if (input.nextStatus === 'partially_approved') {
+      patch.partiallyApprovedAt = now;
+      patch.completionStatus = 'pending';
+      delete patch.rejectionReason;
+
+      firestoreUpdate.partiallyApprovedAt = now;
+      firestoreUpdate.completionStatus = 'pending';
+      firestoreUpdate.rejectionReason = deleteField();
+
+      if (existing.approvalRef) {
+        tx.set(
+          doc(db, 'publicVerifications', existing.approvalRef),
+          {
+            valid: false,
+            status: 'partially_approved',
+          },
+          { merge: true },
+        );
+      }
+    } else {
+      // pending_faculty
+      patch.completionStatus = 'pending';
+      delete patch.rejectionReason;
+
+      firestoreUpdate.completionStatus = 'pending';
+      firestoreUpdate.rejectionReason = deleteField();
+
+      if (existing.approvalRef) {
+        tx.set(
+          doc(db, 'publicVerifications', existing.approvalRef),
+          {
+            valid: false,
+            status: 'pending_faculty',
+          },
+          { merge: true },
+        );
+      }
+    }
+
+    tx.update(reqRef, firestoreUpdate);
+
+    const historyAction =
+      input.nextStatus === 'approved'
+        ? 'approved'
+        : input.nextStatus === 'rejected_by_hod'
+          ? 'rejected'
+          : 'updated';
+
+    const overrideComment = cleanComments
+      ? `[HOD Override] ${cleanComments}`
+      : `[HOD Override] Changed status from ${existing.status} to ${input.nextStatus}.`;
+
+    tx.set(
+      doc(collection(db, 'approvalHistory')),
+      sanitizeFirestoreData({
+        requestId: existing.id,
+        studentId: existing.studentId,
+        reviewerId: actor.uid,
+        reviewerName: actor.name,
+        reviewerRole: 'hod',
+        action: historyAction,
+        previousStatus: existing.status,
+        newStatus: input.nextStatus,
+        eventName: displayTitle,
+        associatedStudents: [
+          `${existing.studentSnapshot.name} (${existing.studentSnapshot.registerNumber})`,
+        ],
+        comments: overrideComment,
+        timestamp: now,
+      }),
+    );
+
+    const notifMeta: Record<
+      HodOverrideTargetStatus,
+      { title: string; message: string; type: AppNotification['type'] }
+    > = {
+      approved: {
+        title: 'OD Approved by HOD',
+        message: `${actor.name} (HOD) approved "${displayTitle}"${
+          existing.approvalRef || patch.approvalRef
+            ? ` (${patch.approvalRef ?? existing.approvalRef})`
+            : ''
+        }. Official Digital OD pass is ready.`,
+        type: 'success',
+      },
+      rejected_by_hod: {
+        title:
+          existing.status === 'approved'
+            ? 'OD Revoked / Rejected by HOD'
+            : 'OD Rejected by HOD',
+        message: `"${displayTitle}" was ${
+          existing.status === 'approved' ? 'revoked' : 'rejected'
+        } by ${actor.name} (HOD): ${cleanComments}`,
+        type: 'error',
+      },
+      partially_approved: {
+        title: 'OD Status Updated to Partially Approved (HOD)',
+        message: `${actor.name} (HOD) updated "${displayTitle}" to Partially Approved${
+          cleanComments ? `: ${cleanComments}` : '.'
+        }`,
+        type: 'info',
+      },
+      pending_faculty: {
+        title: 'OD Returned to Pending Review (HOD)',
+        message: `${actor.name} (HOD) returned "${displayTitle}" to Pending Approval${
+          cleanComments ? `: ${cleanComments}` : '.'
+        }`,
+        type: 'warning',
+      },
+    };
+
+    const notif = notifMeta[input.nextStatus];
+    tx.set(doc(collection(db, 'notifications')), {
+      userId: existing.studentId,
+      requestId: existing.id,
+      title: notif.title,
+      message: notif.message,
+      type: notif.type,
+      isRead: false,
+      createdAt: now,
+    });
+
+    const merged = { ...existing, ...patch };
+    if (input.nextStatus !== 'rejected_by_hod') {
+      delete merged.rejectionReason;
+    }
+    return merged;
+  });
+}
+
+export async function firebaseDeleteOdRequest(
+  actor: UserProfile,
+  requestId: string,
+): Promise<void> {
+  const { db } = assertClients();
+
+  if (!actor.isActive || actor.role !== 'hod') {
+    throw new Error('Only an active Head of Department (HOD) can delete OD requests.');
+  }
+
+  const reqRef = doc(db, 'odRequests', requestId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(reqRef);
+    if (!snap.exists()) {
+      throw new Error('OD request not found.');
+    }
+    const existing = snap.data() as OdRequest;
+    if (existing.departmentId !== actor.departmentId) {
+      throw new Error('Cannot delete an OD request from another department.');
+    }
+
+    tx.delete(reqRef);
+    if (existing.approvalRef) {
+      tx.delete(doc(db, 'publicVerifications', existing.approvalRef));
+    }
+  });
+}
+
 export function extractApprovalRefFromQr(rawText: string): string {
   const trimmed = rawText.trim();
   if (!trimmed) return '';
@@ -1008,7 +1513,10 @@ export async function firebaseVerifyOdRef(
 
   const { db } = assertClients();
   const isStaff = Boolean(
-    staffActor && (staffActor.role === 'faculty' || staffActor.role === 'hod'),
+    staffActor &&
+      (staffActor.role === 'faculty' ||
+        staffActor.role === 'hod' ||
+        staffActor.role === 'lab_assistant'),
   );
 
   const snap = await getDoc(doc(db, 'publicVerifications', refCode));
@@ -1155,6 +1663,12 @@ export function firebaseSubscribeStaff(
 ): Unsubscribe {
   return subscribeStaffDirectory(departmentId, onData, onError);
 }
+
+export async function firebaseListAllDepartmentUsers(departmentId?: string): Promise<UserProfile[]> {
+  return fetchAllDepartmentUsers(departmentId);
+}
+
+export { firebaseUpdateRoleAllowlist };
 
 export async function firebaseGetSystemSettings(): Promise<SystemSettings> {
   const clients = getFirebaseClients();

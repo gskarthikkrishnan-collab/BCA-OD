@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Award, Bell, Building2, Plus, ArrowRight, FileCheck2, FileSpreadsheet, Clock, Sparkles, Trophy } from 'lucide-react';
+import { Award, Bell, Building2, Plus, ArrowRight, FileCheck2, Clock, Sparkles, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests } from '@/hooks/useOdRequests';
@@ -48,7 +48,8 @@ export function StudentDashboardPage() {
     (r) =>
       r.status === 'pending_coordinator' ||
       r.status === 'pending_faculty' ||
-      r.status === 'pending_hod',
+      r.status === 'pending_hod' ||
+      r.status === 'partially_approved',
   );
   const approvedRequests = requests.filter((r) => r.status === 'approved');
   const recentRequests = requests.slice(0, 4);
@@ -167,14 +168,6 @@ export function StudentDashboardPage() {
               >
                 <span>All Requests</span>
                 <ArrowRight className="h-3.5 w-3.5" />
-              </AnimatedButton>
-              <AnimatedButton
-                variant="secondary"
-                onClick={() => navigate('/reports')}
-                className="w-full sm:w-auto"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                <span>My Reports</span>
               </AnimatedButton>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

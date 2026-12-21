@@ -84,7 +84,7 @@ describe('Universal Report Builder Engine & Authorization', () => {
         baseConfig({ scope: { mode: 'entire_class', departmentId: 'dept_bca', year: 3, section: 'A' } }),
         tpl,
       ),
-    ).toThrow(/own OD records/i);
+    ).toThrow(/authorized staff only/i);
 
     expect(() =>
       assertUserCanRunReportConfig(
@@ -92,7 +92,7 @@ describe('Universal Report Builder Engine & Authorization', () => {
         baseConfig({ dataset: 'class_department_stats', scope: { mode: 'self' } }),
         tpl,
       ),
-    ).toThrow(/restricted to staff/i);
+    ).toThrow(/authorized staff only/i);
 
     expect(() =>
       assertUserCanRunReportConfig(

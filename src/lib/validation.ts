@@ -103,6 +103,11 @@ export const completeProfileSchema = z.object({
   classAdvisorId: z.string().optional(),
 });
 
+function isEndTimeAfterStartTime(startTime: string, endTime: string): boolean {
+  if (!startTime || !endTime) return true;
+  return endTime > startTime;
+}
+
 export const stepOneEventSchema = z
   .object({
     eventName: z.string().trim().min(3, 'Event name must be at least 3 characters').max(120),
@@ -118,7 +123,15 @@ export const stepOneEventSchema = z
   .refine((v) => v.eventEndDate >= v.eventStartDate, {
     message: 'Event end date cannot be before start date',
     path: ['eventEndDate'],
-  });
+  })
+  .refine(
+    (v) =>
+      v.eventEndDate !== v.eventStartDate || isEndTimeAfterStartTime(v.startTime, v.endTime),
+    {
+      message: 'End time must be after start time on the same day',
+      path: ['endTime'],
+    },
+  );
 
 export const stepTwoOdSchema = z
   .object({
@@ -159,7 +172,14 @@ export const internalStepTwoScheduleSchema = z
   .refine((v) => v.odEndDate >= v.odStartDate, {
     message: 'OD end date cannot be before start date',
     path: ['odEndDate'],
-  });
+  })
+  .refine(
+    (v) => v.odEndDate !== v.odStartDate || isEndTimeAfterStartTime(v.startTime, v.endTime),
+    {
+      message: 'End time must be after start time on the same day',
+      path: ['endTime'],
+    },
+  );
 
 export const fullInternalOdSchema = internalStepOneWorkSchema.and(internalStepTwoScheduleSchema);
 
@@ -199,6 +219,15 @@ export const sportsStepTwoParticipationSchema = z
     message: 'OD end date cannot be before start date',
     path: ['odEndDate'],
   })
+  .refine(
+    (v) =>
+      (v.eventEndDate !== v.eventStartDate && v.odEndDate !== v.odStartDate) ||
+      isEndTimeAfterStartTime(v.startTime, v.endTime),
+    {
+      message: 'End time must be after start time on the same day',
+      path: ['endTime'],
+    },
+  )
   .refine(
     (v) => v.participationType !== 'team' || (v.teamName && v.teamName.trim().length >= 2),
     {

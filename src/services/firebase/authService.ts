@@ -19,9 +19,9 @@ import {
 } from 'firebase/firestore';
 import { getFirebaseClients } from './config';
 import { BCA_DEPARTMENT, DEFAULT_DEPARTMENTS } from '@/lib/seedData';
-import { resolveAuthorizedRole } from '@/lib/authPolicy';
+import { resolveAuthorizedRole, normalizeEmail, type DynamicRoleAllowlist } from '@/lib/authPolicy';
 import { sanitizeFirestoreData } from '@/lib/utils';
-import type { CompleteProfileInput, Department, UserProfile, UserRole } from '@/types/domain';
+import type { CompleteProfileInput, Department, SystemSettings, UserProfile, UserRole } from '@/types/domain';
 
 function requireClients() {
   const clients = getFirebaseClients();
@@ -112,13 +112,87 @@ export function subscribeStaffDirectory(
   );
 }
 
+export async function fetchDynamicRoleAllowlist(): Promise<DynamicRoleAllowlist> {
+  const clients = getFirebaseClients();
+  if (!clients) return { facultyEmails: [], labAssistantEmails: [] };
+  try {
+    const snap = await getDoc(doc(clients.db, 'systemSettings', 'global'));
+    if (!snap.exists()) return { facultyEmails: [], labAssistantEmails: [] };
+    const data = snap.data() as Partial<SystemSettings>;
+    return {
+      facultyEmails: Array.isArray(data.facultyEmails)
+        ? data.facultyEmails.map((e) => normalizeEmail(e)).filter(Boolean)
+        : [],
+      labAssistantEmails: Array.isArray(data.labAssistantEmails)
+        ? data.labAssistantEmails.map((e) => normalizeEmail(e)).filter(Boolean)
+        : [],
+    };
+  } catch {
+    return { facultyEmails: [], labAssistantEmails: [] };
+  }
+}
+
+export async function firebaseUpdateRoleAllowlist(input: {
+  facultyEmails: string[];
+  labAssistantEmails: string[];
+}): Promise<{ facultyEmails: string[]; labAssistantEmails: string[] }> {
+  const { db } = requireClients();
+  const cleanFaculty = Array.from(
+    new Set(input.facultyEmails.map((e) => normalizeEmail(e)).filter(Boolean)),
+  ).sort();
+  const cleanLab = Array.from(
+    new Set(input.labAssistantEmails.map((e) => normalizeEmail(e)).filter(Boolean)),
+  ).sort();
+
+  await setDoc(
+    doc(db, 'systemSettings', 'global'),
+    sanitizeFirestoreData({
+      facultyEmails: cleanFaculty,
+      labAssistantEmails: cleanLab,
+      updatedAt: new Date().toISOString(),
+    }),
+    { merge: true },
+  );
+
+  return { facultyEmails: cleanFaculty, labAssistantEmails: cleanLab };
+}
+
+export async function fetchAllDepartmentUsers(departmentId?: string): Promise<UserProfile[]> {
+  const clients = getFirebaseClients();
+  if (!clients) return [];
+  const q = departmentId
+    ? query(collection(clients.db, 'users'), where('departmentId', '==', departmentId))
+    : query(collection(clients.db, 'users'));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function fetchLabAssistantDirectory(departmentId?: string): Promise<UserProfile[]> {
+  const clients = getFirebaseClients();
+  if (!clients) return [];
+  const q = departmentId
+    ? query(
+        collection(clients.db, 'users'),
+        where('role', '==', 'lab_assistant'),
+        where('departmentId', '==', departmentId),
+      )
+    : query(collection(clients.db, 'users'), where('role', '==', 'lab_assistant'));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<UserProfile, 'uid'>), uid: d.id }))
+    .filter((u) => u.isActive);
+}
+
 export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
   const { auth } = requireClients();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
 
   const cred = await signInWithPopup(auth, provider);
-  const authCheck = resolveAuthorizedRole(cred.user.email);
+  const allowlist = await fetchDynamicRoleAllowlist();
+  const authCheck = resolveAuthorizedRole(cred.user.email, allowlist);
 
   if (!authCheck.allowed || !authCheck.role) {
     await signOut(auth);
@@ -177,7 +251,8 @@ export async function firebaseCompleteGoogleProfile(
     throw new Error('Google session expired. Please sign in again.');
   }
 
-  const authCheck = resolveAuthorizedRole(currentUser.email);
+  const allowlist = await fetchDynamicRoleAllowlist();
+  const authCheck = resolveAuthorizedRole(currentUser.email, allowlist);
   if (!authCheck.allowed || !authCheck.role) {
     await signOut(auth);
     throw new Error(authCheck.reason ?? 'Unauthorized Google account.');
@@ -203,7 +278,7 @@ export async function firebaseCompleteGoogleProfile(
     departmentName: dept.name,
     year: normalizedYear,
     section:
-      authCheck.role === 'student' || authCheck.role === 'faculty'
+      authCheck.role === 'student' || authCheck.role === 'faculty' || authCheck.role === 'lab_assistant'
         ? (input.section?.trim().toUpperCase() || 'A')
         : undefined,
     classAdvisorId: authCheck.role === 'student' ? input.classAdvisorId || undefined : undefined,
