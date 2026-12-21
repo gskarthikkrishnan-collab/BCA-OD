@@ -13,11 +13,25 @@ export const HOD_EMAIL = 'gskarthikkrishnan@gmail.com';
 
 /**
  * Authorized Faculty / Staff emails.
- * Add all faculty @alphagroup.edu emails to this list after temporary testing.
+ * Additional faculty emails can also be managed dynamically from the HOD Dashboard.
  */
 export const FACULTY_EMAILS: readonly string[] = [
   'karthikkrishnangs@gmail.com',
+  'sumanseervi30628@gmail.com',
 ];
+
+/**
+ * Authorized Lab Assistant emails.
+ * Additional Lab Assistant emails can also be managed dynamically from the HOD Dashboard.
+ */
+export const LAB_ASSISTANT_EMAILS: readonly string[] = [
+  'coderkarthik01@gmail.com',
+];
+
+export interface DynamicRoleAllowlist {
+  facultyEmails?: readonly string[];
+  labAssistantEmails?: readonly string[];
+}
 
 export interface EmailAuthorizationResult {
   allowed: boolean;
@@ -25,8 +39,15 @@ export interface EmailAuthorizationResult {
   reason?: string;
 }
 
-export function resolveAuthorizedRole(rawEmail?: string | null): EmailAuthorizationResult {
-  const email = rawEmail?.trim().toLowerCase() ?? '';
+export function normalizeEmail(rawEmail?: string | null): string {
+  return rawEmail?.trim().toLowerCase() ?? '';
+}
+
+export function resolveAuthorizedRole(
+  rawEmail?: string | null,
+  dynamicAllowlist?: DynamicRoleAllowlist,
+): EmailAuthorizationResult {
+  const email = normalizeEmail(rawEmail);
   if (!email) {
     return {
       allowed: false,
@@ -38,8 +59,20 @@ export function resolveAuthorizedRole(rawEmail?: string | null): EmailAuthorizat
     return { allowed: true, role: 'hod' };
   }
 
-  if (FACULTY_EMAILS.some((entry) => entry.toLowerCase() === email)) {
+  const allFaculty = new Set([
+    ...FACULTY_EMAILS.map((e) => normalizeEmail(e)),
+    ...(dynamicAllowlist?.facultyEmails ?? []).map((e) => normalizeEmail(e)),
+  ]);
+  if (allFaculty.has(email)) {
     return { allowed: true, role: 'faculty' };
+  }
+
+  const allLabAssistants = new Set([
+    ...LAB_ASSISTANT_EMAILS.map((e) => normalizeEmail(e)),
+    ...(dynamicAllowlist?.labAssistantEmails ?? []).map((e) => normalizeEmail(e)),
+  ]);
+  if (allLabAssistants.has(email)) {
+    return { allowed: true, role: 'lab_assistant' };
   }
 
   if (email.endsWith(ALLOWED_STUDENT_DOMAIN)) {

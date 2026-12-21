@@ -156,7 +156,7 @@ export function FileUpload({
         <input
           ref={inputRef}
           type="file"
-          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*"
           multiple
           className="hidden"
           onChange={onInputChange}
@@ -165,7 +165,7 @@ export function FileUpload({
           <UploadCloud className="h-4 w-4" />
         </div>
         <p className="text-sm font-medium text-[var(--text-primary)]">
-          Drop invitation or registration proof
+          Upload or scan photo, certificate, or PDF
         </p>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           PDF, JPG, or PNG · Stored on Cloudinary · Up to {maxSizeMb} MB

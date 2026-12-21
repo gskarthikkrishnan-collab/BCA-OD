@@ -52,7 +52,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         return [
           { to: '/student', label: 'Home', icon: Home, end: true },
           { to: '/student/requests', label: 'Requests', icon: FileText },
-          { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
           {
             to: '/student/notifications',
             label: 'Alerts',
@@ -64,6 +63,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       case 'faculty':
         return [
           { to: '/faculty', label: 'Review', icon: CheckSquare, end: true },
+          { to: '/scan', label: 'Scan', icon: QrCode },
+          { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
+          {
+            to: '/notifications',
+            label: 'Alerts',
+            icon: Bell,
+            badgeCount: unreadCount,
+          },
+          { to: '/profile', label: 'Profile', icon: User },
+        ];
+      case 'lab_assistant':
+        return [
+          { to: '/lab-assistant', label: 'Events', icon: CheckSquare, end: true },
           { to: '/scan', label: 'Scan', icon: QrCode },
           { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
           {

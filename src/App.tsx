@@ -15,6 +15,7 @@ import { MyRequestsPage } from '@/pages/student/MyRequestsPage';
 import { OdTrackingPage } from '@/pages/student/OdTrackingPage';
 import { NotificationsPage } from '@/pages/student/NotificationsPage';
 import { FacultyDashboardPage } from '@/pages/faculty/FacultyDashboardPage';
+import { LabAssistantDashboardPage } from '@/pages/lab-assistant/LabAssistantDashboardPage';
 import { HodDashboardPage } from '@/pages/hod/HodDashboardPage';
 import { ProfilePage } from '@/pages/shared/ProfilePage';
 import { VerifyOdPage } from '@/pages/shared/VerifyOdPage';
@@ -91,6 +92,13 @@ export function App() {
                       </Route>
                     </Route>
 
+                    {/* Lab Assistant Portal */}
+                    <Route element={<ProtectedRoute allowedRoles={['lab_assistant']} />}>
+                      <Route element={<ShellOutlet />}>
+                        <Route path="/lab-assistant" element={<LabAssistantDashboardPage />} />
+                      </Route>
+                    </Route>
+
                     {/* HOD Portal */}
                     <Route element={<ProtectedRoute allowedRoles={['hod']} />}>
                       <Route element={<ShellOutlet />}>
@@ -98,10 +106,18 @@ export function App() {
                       </Route>
                     </Route>
 
-                    {/* Staff & Faculty QR Scanner */}
-                    <Route element={<ProtectedRoute allowedRoles={['faculty', 'hod']} />}>
+                    {/* Staff, Lab Assistant & Faculty QR Scanner & Reports */}
+                    <Route element={<ProtectedRoute allowedRoles={['faculty', 'lab_assistant', 'hod']} />}>
                       <Route element={<ShellOutlet />}>
                         <Route path="/scan" element={<VerifyOdPage />} />
+                        <Route
+                          path="/reports"
+                          element={
+                            <Suspense fallback={<DashboardSkeleton />}>
+                              <ReportsPage />
+                            </Suspense>
+                          }
+                        />
                       </Route>
                     </Route>
 
@@ -111,14 +127,6 @@ export function App() {
                         <Route path="/profile" element={<ProfilePage />} />
                         <Route path="/notifications" element={<NotificationsPage />} />
                         <Route path="/requests/:id" element={<OdTrackingPage />} />
-                        <Route
-                          path="/reports"
-                          element={
-                            <Suspense fallback={<DashboardSkeleton />}>
-                              <ReportsPage />
-                            </Suspense>
-                          }
-                        />
                       </Route>
                     </Route>
 

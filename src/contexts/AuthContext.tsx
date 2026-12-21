@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { isFirebaseConfigured, getMissingFirebaseEnvKeys } from '@/services/firebase/config';
 import {
+  fetchDynamicRoleAllowlist,
   fetchUserProfile,
   firebaseCompleteGoogleProfile,
   firebaseSignInWithGoogle,
@@ -33,6 +34,8 @@ export function getHomePathForRole(role: UserRole): string {
       return '/student';
     case 'faculty':
       return '/faculty';
+    case 'lab_assistant':
+      return '/lab-assistant';
     case 'hod':
       return '/hod';
   }
@@ -59,7 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const authCheck = resolveAuthorizedRole(firebaseUser.email);
+      const allowlist = await fetchDynamicRoleAllowlist();
+      const authCheck = resolveAuthorizedRole(firebaseUser.email, allowlist);
       if (!authCheck.allowed || !authCheck.role) {
         await firebaseSignOut();
         setUser(null);

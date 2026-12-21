@@ -53,7 +53,7 @@ export function MyRequestsPage() {
             req.status === 'pending_coordinator' ||
             req.status === 'pending_faculty' ||
             req.status === 'pending_hod' ||
-            req.status === 'draft'
+            req.status === 'partially_approved'
           );
         }
         if (filter === 'approved') return req.status === 'approved';

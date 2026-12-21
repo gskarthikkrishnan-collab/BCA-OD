@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookmarkPlus,
   Building2,
   Calendar,
   Check,
+  Download,
+  Eye,
   FileSpreadsheet,
   Filter,
   Layers,
@@ -55,6 +59,20 @@ import type {
   ReportTemplate,
 } from '@/types/reporting';
 
+type BuilderStep = 'scope' | 'template' | 'preview';
+
+const BUILDER_STEPS: Array<{
+  id: BuilderStep;
+  stepNum: number;
+  label: string;
+  shortLabel: string;
+  icon: typeof Filter;
+}> = [
+  { id: 'scope', stepNum: 1, label: 'Scope & Filters', shortLabel: 'Scope', icon: Filter },
+  { id: 'template', stepNum: 2, label: 'Template & Columns', shortLabel: 'Template', icon: Layers },
+  { id: 'preview', stepNum: 3, label: 'Preview & Export', shortLabel: 'Export', icon: Eye },
+];
+
 const STAFF_SCOPE_OPTIONS: Array<{ id: ReportScopeMode; label: string; hodOnly?: boolean }> = [
   { id: 'single_student', label: 'Single Student' },
   { id: 'multiple_students', label: 'Multiple Students' },
@@ -88,14 +106,14 @@ export function ReportsPage() {
   const deletePresetMut = useDeleteReportPresetMutation();
   const generateMut = useGenerateReportMutation();
 
-  const isStudent = user?.role === 'student';
   const isHod = user?.role === 'hod';
 
   const defaultTemplate = templates[0] ?? BUILTIN_REPORT_TEMPLATES[0]!;
+  const [activeStep, setActiveStep] = useState<BuilderStep>('scope');
   const [config, setConfig] = useState<ReportQueryConfig>(() => ({
     dataset: 'all_od',
     scope: {
-      mode: isStudent ? 'self' : isHod ? 'entire_department' : 'custom_combination',
+      mode: isHod ? 'entire_department' : 'custom_combination',
       departmentId: BCA_DEPARTMENT.id,
       semester: 'All',
     },
@@ -183,11 +201,8 @@ export function ReportsPage() {
 
   if (loadingRequests || !user) return <DashboardSkeleton />;
 
-  const visibleDatasetOptions = REPORT_DATASET_OPTIONS.filter(
-    (opt) => !isStudent || opt.studentAllowed,
-  );
-
   const visibleScopeOptions = STAFF_SCOPE_OPTIONS.filter((opt) => !opt.hodOnly || isHod);
+  const includedColumnCount = config.columns.filter((c) => c.included).length;
 
   const handleDatasetChange = (dataset: ReportDatasetType) => {
     const matchingTpl =
@@ -221,9 +236,7 @@ export function ReportsPage() {
     const targetTpl = templates.find((t) => t.id === preset.config.templateId) ?? selectedTemplate;
     setConfig({
       ...preset.config,
-      scope: isStudent
-        ? { ...preset.config.scope, mode: 'self', departmentId: user.departmentId }
-        : { ...preset.config.scope, departmentId: user.departmentId },
+      scope: { ...preset.config.scope, departmentId: user.departmentId },
       templateId: targetTpl.id,
     });
     showToast({
@@ -329,7 +342,6 @@ export function ReportsPage() {
   };
 
   const scopeSummary = (() => {
-    if (isStudent) return `${user.name} (${user.registerNumber ?? 'Student'})`;
     switch (config.scope.mode) {
       case 'single_student':
         return (
@@ -345,12 +357,20 @@ export function ReportsPage() {
       case 'specific_event':
         return `${config.scope.eventNames?.length ?? 0} selected event(s)`;
       default:
-        return 'Custom filtered BCA records';
+        return 'Custom filtered records';
     }
   })();
 
   const toggleInScopeArray = <T extends string | number>(
-    key: 'years' | 'sections' | 'statuses' | 'odTypes' | 'eventCategories' | 'completionStatuses' | 'sportsResults' | 'eventNames',
+    key:
+      | 'years'
+      | 'sections'
+      | 'statuses'
+      | 'odTypes'
+      | 'eventCategories'
+      | 'completionStatuses'
+      | 'sportsResults'
+      | 'eventNames',
     val: T,
   ) => {
     setConfig((prev) => {
@@ -368,15 +388,13 @@ export function ReportsPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
             <Sparkles className="h-3 w-3" />
-            <span>{isStudent ? 'Student Self-Service Exports' : 'Universal Reporting Engine'}</span>
+            <span>Universal Reporting Engine</span>
           </span>
           <h1 className="mt-2 text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            {isStudent ? 'My Reports' : 'Universal Report Builder'}
+            Universal Report Builder
           </h1>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            {isStudent
-              ? 'Export your personal OD passes, achievements, sports participation, or blank college templates.'
-              : 'Select authorized datasets, scope, columns, grouping, and ISO/achievement templates across Excel, PDF & CSV.'}
+            Build authorized Excel, PDF, and CSV reports in three calm steps.
           </p>
         </div>
 
@@ -384,642 +402,800 @@ export function ReportsPage() {
           <AnimatedButton
             variant="secondary"
             size="sm"
-            onClick={() => setShowPresetForm((v) => !v)}
+            onClick={() => setTemplateModalMode('uploaded')}
           >
-            <BookmarkPlus className="h-3.5 w-3.5" />
-            <span>Save Preset</span>
+            <UploadCloud className="h-3.5 w-3.5" />
+            <span>Upload .xlsx</span>
           </AnimatedButton>
-          {!isStudent && (
-            <>
+          <AnimatedButton
+            variant="primary"
+            size="sm"
+            onClick={() => setTemplateModalMode('custom')}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Template</span>
+          </AnimatedButton>
+        </div>
+      </div>
+
+      {/* Slim Sticky Orientation Summary Bar */}
+      <div className="sticky top-14 sm:top-16 z-20 -mx-1 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)]/90 px-3.5 py-2.5 shadow-sm backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-approved)]" />
+              {previewResult.totalRows} {previewResult.totalRows === 1 ? 'record' : 'records'}
+            </span>
+            <span className="truncate max-w-[220px] sm:max-w-[280px] font-medium text-[var(--text-primary)]">
+              {selectedTemplate.name}
+            </span>
+            <span className="hidden md:inline text-[var(--text-tertiary)]">·</span>
+            <span className="hidden md:inline truncate text-[11px] text-[var(--text-secondary)]">
+              {scopeSummary} · {includedColumnCount} cols
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {activeStep !== 'preview' ? (
               <AnimatedButton
                 variant="secondary"
                 size="sm"
-                onClick={() => setTemplateModalMode('uploaded')}
+                onClick={() => setActiveStep('preview')}
               >
-                <UploadCloud className="h-3.5 w-3.5" />
-                <span>Upload .xlsx</span>
+                <Eye className="h-3.5 w-3.5" />
+                <span>Preview &amp; Export</span>
               </AnimatedButton>
+            ) : (
               <AnimatedButton
                 variant="primary"
                 size="sm"
-                onClick={() => setTemplateModalMode('custom')}
+                disabled={includedColumnCount === 0 || generateStatus === 'loading'}
+                isLoading={generateStatus === 'loading'}
+                onClick={() => void handleGenerateReport()}
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Template</span>
+                <Download className="h-3.5 w-3.5" />
+                <span>Download {config.format.toUpperCase()}</span>
               </AnimatedButton>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Inline Save Preset Drawer */}
-      {showPresetForm && (
-        <SurfaceGlowCard className="p-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-            <FormInput
-              label="Preset Name"
-              placeholder="e.g. III BCA ISO F16 Odd Sem"
-              value={presetNameInput}
-              onChange={(e) => setPresetNameInput(e.target.value)}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              {isHod && (
-                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer mr-2">
-                  <input
-                    type="checkbox"
-                    checked={presetShared}
-                    onChange={(e) => setPresetShared(e.target.checked)}
-                  />
-                  <span>Share with BCA staff</span>
-                </label>
-              )}
-              <AnimatedButton variant="primary" size="sm" onClick={() => void handleSavePreset()}>
-                Save Configuration
-              </AnimatedButton>
-              <AnimatedButton variant="ghost" size="sm" onClick={() => setShowPresetForm(false)}>
-                Cancel
-              </AnimatedButton>
-            </div>
+            )}
           </div>
-        </SurfaceGlowCard>
-      )}
-
-      {/* Quick Presets Shelf */}
-      <div className="space-y-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-          Saved &amp; Built-In Presets
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {presets.map((p) => {
-            const isCustomSaved = p.id.startsWith('preset_') && p.ownerId === user.uid && !p.id.includes('_student_') && !['preset_iso_f16', 'preset_iii_bca_achievements', 'preset_sports_all', 'preset_internal_od'].includes(p.id);
-            return (
-              <div
-                key={p.id}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-3 pr-2 py-1 text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleLoadPreset(p)}
-                  className="font-medium text-[var(--text-primary)] hover:underline cursor-pointer"
-                >
-                  {p.name}
-                </button>
-                {p.isShared && (
-                  <span className="rounded-full bg-[var(--status-pending-bg)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--status-pending)]">
-                    Shared
-                  </span>
-                )}
-                {isCustomSaved && (
-                  <button
-                    type="button"
-                    aria-label={`Delete preset ${p.name}`}
-                    onClick={() => void deletePresetMut.mutateAsync(p.id)}
-                    className="ml-1 text-[var(--text-tertiary)] hover:text-[var(--status-rejected)] cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
         </div>
       </div>
 
-      {/* 1. Dataset Selector */}
-      <SurfaceGlowCard className="p-4 sm:p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <Layers className="h-4 w-4 text-[var(--text-secondary)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            1. Select Report Dataset
-          </h2>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {visibleDatasetOptions.map((opt) => {
-            const active = config.dataset === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleDatasetChange(opt.id)}
+      {/* Step Pill Navigation */}
+      <div
+        role="tablist"
+        aria-label="Report builder steps"
+        className="flex flex-wrap gap-2"
+      >
+        {BUILDER_STEPS.map((step) => {
+          const Icon = step.icon;
+          const active = activeStep === step.id;
+          return (
+            <button
+              key={step.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveStep(step.id)}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium transition-all cursor-pointer',
+                active
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-sm'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <span
                 className={cn(
-                  'rounded-2xl border p-3 text-left transition-colors cursor-pointer',
+                  'flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold',
                   active
-                    ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] hover:border-[var(--border-strong)]',
+                    ? 'bg-[var(--accent-ink)]/15 text-[var(--accent-ink)]'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]',
                 )}
               >
-                <p className="text-xs font-semibold text-[var(--text-primary)]">{opt.label}</p>
-                <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
-                  {opt.description}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </SurfaceGlowCard>
+                {step.stepNum}
+              </span>
+              <Icon className="h-3.5 w-3.5 hidden sm:inline" />
+              <span className="hidden sm:inline">{step.label}</span>
+              <span className="sm:hidden">{step.shortLabel}</span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* 2. Scope & Advanced Filtering */}
-      <SurfaceGlowCard className="p-4 sm:p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-[var(--text-secondary)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            {isStudent ? '2. Filter Your Records' : '2. Select Who & What to Include'}
-          </h2>
-        </div>
+      {/* STEP 1: Scope & Filters */}
+      {activeStep === 'scope' && (
+        <div className="space-y-5">
+          {/* Quick Presets Shelf */}
+          {presets.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                Saved &amp; Built-In Presets
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {presets.map((p) => {
+                  const isCustomSaved =
+                    p.id.startsWith('preset_') &&
+                    p.ownerId === user.uid &&
+                    !p.id.includes('_student_') &&
+                    ![
+                      'preset_iso_f16',
+                      'preset_iii_bca_achievements',
+                      'preset_sports_all',
+                      'preset_internal_od',
+                    ].includes(p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-3 pr-2 py-1 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleLoadPreset(p)}
+                        className="font-medium text-[var(--text-primary)] hover:underline cursor-pointer"
+                      >
+                        {p.name}
+                      </button>
+                      {p.isShared && (
+                        <span className="rounded-full bg-[var(--status-pending-bg)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--status-pending)]">
+                          Shared
+                        </span>
+                      )}
+                      {isCustomSaved && (
+                        <button
+                          type="button"
+                          aria-label={`Delete preset ${p.name}`}
+                          onClick={() => void deletePresetMut.mutateAsync(p.id)}
+                          className="ml-1 text-[var(--text-tertiary)] hover:text-[var(--status-rejected)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-        {!isStudent && (
-          <div className="flex flex-wrap gap-1.5">
-            {visibleScopeOptions.map((opt) => {
-              const active = config.scope.mode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
+          {/* Dataset Selector */}
+          <SurfaceGlowCard className="p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-[var(--text-secondary)]" />
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Dataset
+              </h2>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {REPORT_DATASET_OPTIONS.map((opt) => {
+                const active = config.dataset === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleDatasetChange(opt.id)}
+                    className={cn(
+                      'rounded-2xl border p-3.5 text-left transition-colors cursor-pointer',
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] hover:border-[var(--border-strong)]',
+                    )}
+                  >
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">{opt.label}</p>
+                    <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
+                      {opt.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </SurfaceGlowCard>
+
+          {/* Scope & Filters */}
+          <SurfaceGlowCard className="p-4 sm:p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Filter className="h-4 w-4 text-[var(--text-secondary)]" />
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Scope &amp; Filters
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {visibleScopeOptions.map((opt) => {
+                const active = config.scope.mode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        scope: {
+                          ...prev.scope,
+                          mode: opt.id,
+                          departmentId: BCA_DEPARTMENT.id,
+                        },
+                      }))
+                    }
+                    className={cn(
+                      'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(config.scope.mode === 'single_student' ||
+              config.scope.mode === 'multiple_students') && (
+              <StudentMultiSelector
+                mode={config.scope.mode}
+                students={selectableStudents}
+                selectedId={config.scope.studentId}
+                selectedIds={config.scope.studentIds ?? []}
+                onSelectSingle={(uid) =>
+                  setConfig((prev) => ({ ...prev, scope: { ...prev.scope, studentId: uid } }))
+                }
+                onChangeMultiple={(uids) =>
+                  setConfig((prev) => ({ ...prev, scope: { ...prev.scope, studentIds: uids } }))
+                }
+              />
+            )}
+
+            {config.scope.mode === 'entire_class' && (
+              <div className="grid gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5 sm:grid-cols-3">
+                <FormSelect
+                  label="Year"
+                  value={String(config.scope.year ?? '')}
+                  onChange={(e) =>
                     setConfig((prev) => ({
                       ...prev,
                       scope: {
                         ...prev.scope,
-                        mode: opt.id,
-                        departmentId: BCA_DEPARTMENT.id,
+                        year: e.target.value ? Number(e.target.value) : undefined,
                       },
                     }))
                   }
-                  className={cn(
-                    'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                    active
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                  )}
                 >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+                  <option value="">All Years</option>
+                  {BCA_YEARS.map((y) => (
+                    <option key={y} value={y}>
+                      {y === 1 ? '1st Year (I BCA)' : y === 2 ? '2nd Year (II BCA)' : '3rd Year (III BCA)'}
+                    </option>
+                  ))}
+                </FormSelect>
+                <FormSelect
+                  label="Section"
+                  value={config.scope.section ?? 'ALL'}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      scope: { ...prev.scope, section: e.target.value },
+                    }))
+                  }
+                >
+                  <option value="ALL">All Sections</option>
+                  {BCA_DEPARTMENT.sections.map((sec) => (
+                    <option key={sec} value={sec}>
+                      Section {sec}
+                    </option>
+                  ))}
+                </FormSelect>
+                <FormSelect
+                  label="Academic Year"
+                  value={config.scope.academicYear ?? 'ALL'}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      scope: { ...prev.scope, academicYear: e.target.value },
+                    }))
+                  }
+                >
+                  <option value="ALL">All Academic Years</option>
+                  {availableAcademicYears.map((ay) => (
+                    <option key={ay} value={ay}>
+                      {ay}
+                    </option>
+                  ))}
+                </FormSelect>
+              </div>
+            )}
 
-        {!isStudent &&
-          (config.scope.mode === 'single_student' ||
-            config.scope.mode === 'multiple_students') && (
-            <StudentMultiSelector
-              mode={config.scope.mode}
-              students={selectableStudents}
-              selectedId={config.scope.studentId}
-              selectedIds={config.scope.studentIds ?? []}
-              onSelectSingle={(uid) =>
-                setConfig((prev) => ({ ...prev, scope: { ...prev.scope, studentId: uid } }))
-              }
-              onChangeMultiple={(uids) =>
-                setConfig((prev) => ({ ...prev, scope: { ...prev.scope, studentIds: uids } }))
-              }
-            />
-          )}
+            {config.scope.mode === 'specific_event' && (
+              <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
+                <p className="text-xs font-medium text-[var(--text-primary)]">
+                  Select One or Multiple Events
+                </p>
+                {availableEvents.length === 0 ? (
+                  <p className="text-xs text-[var(--text-tertiary)]">No events available yet.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                    {availableEvents.map((ev) => {
+                      const selected = (config.scope.eventNames ?? []).includes(ev);
+                      return (
+                        <button
+                          key={ev}
+                          type="button"
+                          onClick={() => toggleInScopeArray('eventNames', ev)}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer',
+                            selected
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                          )}
+                        >
+                          {selected && <Check className="h-3 w-3" />}
+                          <span>{ev}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
-        {!isStudent && config.scope.mode === 'entire_class' && (
-          <div className="grid gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5 sm:grid-cols-3">
-            <FormSelect
-              label="Year"
-              value={String(config.scope.year ?? '')}
-              onChange={(e) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  scope: {
-                    ...prev.scope,
-                    year: e.target.value ? Number(e.target.value) : undefined,
-                  },
-                }))
-              }
-            >
-              <option value="">All Years</option>
-              {BCA_YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y === 1 ? '1st Year (I BCA)' : y === 2 ? '2nd Year (II BCA)' : '3rd Year (III BCA)'}
-                </option>
-              ))}
-            </FormSelect>
-            <FormSelect
-              label="Section"
-              value={config.scope.section ?? 'ALL'}
-              onChange={(e) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  scope: { ...prev.scope, section: e.target.value },
-                }))
-              }
-            >
-              <option value="ALL">All Sections</option>
-              {BCA_DEPARTMENT.sections.map((sec) => (
-                <option key={sec} value={sec}>
-                  Section {sec}
-                </option>
-              ))}
-            </FormSelect>
-            <FormSelect
-              label="Academic Year"
-              value={config.scope.academicYear ?? 'ALL'}
-              onChange={(e) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  scope: { ...prev.scope, academicYear: e.target.value },
-                }))
-              }
-            >
-              <option value="ALL">All Academic Years</option>
-              {availableAcademicYears.map((ay) => (
-                <option key={ay} value={ay}>
-                  {ay}
-                </option>
-              ))}
-            </FormSelect>
-          </div>
-        )}
+            {/* Shared Academic Year, Semester & Date Range Filters */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <FormSelect
+                label="Academic Year"
+                value={config.scope.academicYear ?? 'ALL'}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    scope: { ...prev.scope, academicYear: e.target.value },
+                  }))
+                }
+              >
+                <option value="ALL">All Academic Years</option>
+                {availableAcademicYears.map((ay) => (
+                  <option key={ay} value={ay}>
+                    {ay}
+                  </option>
+                ))}
+              </FormSelect>
 
-        {(isStudent || config.scope.mode === 'specific_event') && (
-          <div className="space-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5">
-            <p className="text-xs font-medium text-[var(--text-primary)]">
-              {isStudent ? 'Pick Individual Record / Event (Optional)' : 'Select One or Multiple Events'}
-            </p>
-            {availableEvents.length === 0 ? (
-              <p className="text-xs text-[var(--text-tertiary)]">No events available yet.</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                {availableEvents.map((ev) => {
-                  const selected = (config.scope.eventNames ?? []).includes(ev);
+              <FormSelect
+                label="Semester"
+                value={config.scope.semester ?? 'All'}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    scope: {
+                      ...prev.scope,
+                      semester: e.target.value as 'Odd' | 'Even' | 'All',
+                    },
+                  }))
+                }
+              >
+                <option value="All">All Semesters</option>
+                <option value="Odd">Odd (Jul–Dec)</option>
+                <option value="Even">Even (Jan–Jun)</option>
+              </FormSelect>
+
+              <FormInput
+                type="date"
+                label="From Date"
+                value={config.scope.dateFrom ?? ''}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    scope: { ...prev.scope, dateFrom: e.target.value || undefined },
+                  }))
+                }
+              />
+
+              <FormInput
+                type="date"
+                label="To Date"
+                value={config.scope.dateTo ?? ''}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    scope: { ...prev.scope, dateTo: e.target.value || undefined },
+                  }))
+                }
+              />
+            </div>
+
+            {/* Multi-chip filters for Status, OD Type, Event Category & Sports Outcomes */}
+            <div className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-4 text-xs">
+              {config.scope.mode !== 'entire_class' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                    Class Years:
+                  </span>
+                  {BCA_YEARS.map((yr) => {
+                    const active = (config.scope.years ?? []).includes(yr);
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => toggleInScopeArray('years', yr)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {yr === 1 ? 'I BCA' : yr === 2 ? 'II BCA' : 'III BCA'}
+                      </button>
+                    );
+                  })}
+                  {BCA_DEPARTMENT.sections.map((sec) => {
+                    const active = (config.scope.sections ?? []).includes(sec);
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => toggleInScopeArray('sections', sec)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        Sec {sec}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                  Approval Status:
+                </span>
+                {STATUS_FILTER_OPTIONS.map((st) => {
+                  const active = (config.scope.statuses ?? []).includes(st.id);
                   return (
                     <button
-                      key={ev}
+                      key={st.id}
                       type="button"
-                      onClick={() => toggleInScopeArray('eventNames', ev)}
+                      onClick={() => toggleInScopeArray('statuses', st.id)}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer',
-                        selected
+                        'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                        active
                           ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                           : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
                       )}
                     >
-                      {selected && <Check className="h-3 w-3" />}
-                      <span>{ev}</span>
+                      {st.label}
                     </button>
                   );
                 })}
               </div>
-            )}
+
+              {config.dataset !== 'internal_department_work' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                    Categories:
+                  </span>
+                  {EVENT_CATEGORIES.map((cat) => {
+                    const active = (config.scope.eventCategories ?? []).includes(
+                      cat as EventCategory,
+                    );
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleInScopeArray('eventCategories', cat as EventCategory)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(config.dataset === 'sports' || config.dataset === 'student_achievements') && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                    Achievement Outcomes:
+                  </span>
+                  {SPORTS_RESULTS.map((res) => {
+                    const active = (config.scope.sportsResults ?? []).includes(
+                      res as SportsResultType,
+                    );
+                    return (
+                      <button
+                        key={res}
+                        type="button"
+                        onClick={() => toggleInScopeArray('sportsResults', res as SportsResultType)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {res}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {config.dataset === 'all_od' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                    Workflows:
+                  </span>
+                  {(
+                    [
+                      { id: 'event_participation', label: 'Event Participation' },
+                      { id: 'internal_department_work', label: 'Internal Work' },
+                      { id: 'sports', label: 'Sports OD' },
+                    ] as Array<{ id: OdType; label: string }>
+                  ).map((wf) => {
+                    const active = (config.scope.odTypes ?? []).includes(wf.id);
+                    return (
+                      <button
+                        key={wf.id}
+                        type="button"
+                        onClick={() => toggleInScopeArray('odTypes', wf.id)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        )}
+                      >
+                        {wf.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <FormInput
+                label="Keyword Search"
+                placeholder="Filter by event, organizer, register no, or OD reference..."
+                value={config.scope.searchText ?? ''}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    scope: { ...prev.scope, searchText: e.target.value || undefined },
+                  }))
+                }
+              />
+            </div>
+          </SurfaceGlowCard>
+
+          <div className="flex justify-end">
+            <AnimatedButton
+              variant="primary"
+              onClick={() => setActiveStep('template')}
+            >
+              <span>Next: Template &amp; Columns</span>
+              <ArrowRight className="h-4 w-4" />
+            </AnimatedButton>
           </div>
-        )}
-
-        {/* Shared Academic Year, Semester & Date Range Filters */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FormSelect
-            label="Academic Year"
-            value={config.scope.academicYear ?? 'ALL'}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                scope: { ...prev.scope, academicYear: e.target.value },
-              }))
-            }
-          >
-            <option value="ALL">All Academic Years</option>
-            {availableAcademicYears.map((ay) => (
-              <option key={ay} value={ay}>
-                {ay}
-              </option>
-            ))}
-          </FormSelect>
-
-          <FormSelect
-            label="Semester"
-            value={config.scope.semester ?? 'All'}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                scope: {
-                  ...prev.scope,
-                  semester: e.target.value as 'Odd' | 'Even' | 'All',
-                },
-              }))
-            }
-          >
-            <option value="All">All Semesters</option>
-            <option value="Odd">Odd (Jul–Dec)</option>
-            <option value="Even">Even (Jan–Jun)</option>
-          </FormSelect>
-
-          <FormInput
-            type="date"
-            label="From Date"
-            value={config.scope.dateFrom ?? ''}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                scope: { ...prev.scope, dateFrom: e.target.value || undefined },
-              }))
-            }
-          />
-
-          <FormInput
-            type="date"
-            label="To Date"
-            value={config.scope.dateTo ?? ''}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                scope: { ...prev.scope, dateTo: e.target.value || undefined },
-              }))
-            }
-          />
         </div>
+      )}
 
-        {/* Multi-chip filters for Status, OD Type, Event Category & Sports Outcomes */}
-        <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3.5 text-xs">
-          {!isStudent && config.scope.mode !== 'entire_class' && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Class Years:</span>
-              {BCA_YEARS.map((yr) => {
-                const active = (config.scope.years ?? []).includes(yr);
-                return (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => toggleInScopeArray('years', yr)}
-                    className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
-                      active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                    )}
-                  >
-                    {yr === 1 ? 'I BCA' : yr === 2 ? 'II BCA' : 'III BCA'}
-                  </button>
-                );
-              })}
-              {BCA_DEPARTMENT.sections.map((sec) => {
-                const active = (config.scope.sections ?? []).includes(sec);
-                return (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => toggleInScopeArray('sections', sec)}
-                    className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
-                      active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                    )}
-                  >
-                    Sec {sec}
-                  </button>
-                );
-              })}
+      {/* STEP 2: Template & Columns */}
+      {activeStep === 'template' && (
+        <div className="space-y-5">
+          {/* Report Template Library */}
+          <SurfaceGlowCard className="p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-[var(--text-secondary)]" />
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Report Template Library
+                </h2>
+              </div>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Built-in, custom, and uploaded .xlsx formats
+              </span>
             </div>
-          )}
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Approval Status:</span>
-            {STATUS_FILTER_OPTIONS.map((st) => {
-              const active = (config.scope.statuses ?? []).includes(st.id);
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => toggleInScopeArray('statuses', st.id)}
-                  className={cn(
-                    'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
-                    active
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                  )}
-                >
-                  {st.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {config.dataset !== 'internal_department_work' && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Categories:</span>
-              {EVENT_CATEGORIES.map((cat) => {
-                const active = (config.scope.eventCategories ?? []).includes(cat as EventCategory);
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {templates.map((tpl) => {
+                const active = selectedTemplate.id === tpl.id;
                 return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => toggleInScopeArray('eventCategories', cat as EventCategory)}
+                  <div
+                    key={tpl.id}
                     className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
+                      'relative flex flex-col justify-between gap-2 rounded-2xl border p-3.5 transition-colors',
                       active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
+                        ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] hover:border-[var(--border-strong)]',
                     )}
                   >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {(config.dataset === 'sports' || config.dataset === 'student_achievements') && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Achievement Outcomes:</span>
-              {SPORTS_RESULTS.map((res) => {
-                const active = (config.scope.sportsResults ?? []).includes(res as SportsResultType);
-                return (
-                  <button
-                    key={res}
-                    type="button"
-                    onClick={() => toggleInScopeArray('sportsResults', res as SportsResultType)}
-                    className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
-                      active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                    )}
-                  >
-                    {res}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {config.dataset === 'all_od' && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Workflows:</span>
-              {(
-                [
-                  { id: 'event_participation', label: 'Event Participation' },
-                  { id: 'internal_department_work', label: 'Internal Work' },
-                  { id: 'sports', label: 'Sports OD' },
-                ] as Array<{ id: OdType; label: string }>
-              ).map((wf) => {
-                const active = (config.scope.odTypes ?? []).includes(wf.id);
-                return (
-                  <button
-                    key={wf.id}
-                    type="button"
-                    onClick={() => toggleInScopeArray('odTypes', wf.id)}
-                    className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer',
-                      active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]',
-                    )}
-                  >
-                    {wf.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <FormInput
-            label="Keyword Search"
-            placeholder="Filter by event, organizer, register no, or OD reference..."
-            value={config.scope.searchText ?? ''}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                scope: { ...prev.scope, searchText: e.target.value || undefined },
-              }))
-            }
-          />
-        </div>
-      </SurfaceGlowCard>
-
-      {/* 3. Report Template Library */}
-      <SurfaceGlowCard className="p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-[var(--text-secondary)]" />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              3. Report Template Library
-            </h2>
-          </div>
-          {!isStudent && (
-            <span className="text-[11px] text-[var(--text-secondary)]">
-              Built-in, custom, and uploaded .xlsx formats
-            </span>
-          )}
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {templates.map((tpl) => {
-            const active = selectedTemplate.id === tpl.id;
-            return (
-              <div
-                key={tpl.id}
-                className={cn(
-                  'relative flex flex-col justify-between gap-2 rounded-2xl border p-3.5 transition-colors',
-                  active
-                    ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] hover:border-[var(--border-strong)]',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectTemplate(tpl)}
-                  className="text-left cursor-pointer space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-                      <FileSpreadsheet className="h-2.5 w-2.5" />
-                      {tpl.kind}
-                    </span>
-                    {tpl.docCode && (
-                      <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
-                        {tpl.docCode}
-                      </span>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTemplate(tpl)}
+                      className="text-left cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+                          <FileSpreadsheet className="h-2.5 w-2.5" />
+                          {tpl.kind}
+                        </span>
+                        {tpl.docCode && (
+                          <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
+                            {tpl.docCode}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">{tpl.name}</p>
+                      <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                        {tpl.description}
+                      </p>
+                    </button>
+                    {tpl.kind !== 'builtin' && (tpl.ownerId === user.uid || isHod) && (
+                      <button
+                        type="button"
+                        aria-label={`Delete template ${tpl.name}`}
+                        onClick={() => void deleteTemplateMut.mutateAsync(tpl.id)}
+                        className="self-end inline-flex items-center gap-1 text-[10.5px] text-[var(--text-tertiary)] hover:text-[var(--status-rejected)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
                     )}
                   </div>
-                  <p className="text-xs font-semibold text-[var(--text-primary)]">{tpl.name}</p>
-                  <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
-                    {tpl.description}
-                  </p>
-                </button>
-                {tpl.kind !== 'builtin' && (tpl.ownerId === user.uid || isHod) && (
-                  <button
-                    type="button"
-                    aria-label={`Delete template ${tpl.name}`}
-                    onClick={() => void deleteTemplateMut.mutateAsync(tpl.id)}
-                    className="self-end inline-flex items-center gap-1 text-[10.5px] text-[var(--text-tertiary)] hover:text-[var(--status-rejected)] cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" /> Remove
-                  </button>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          </SurfaceGlowCard>
+
+          {/* Customizable Columns, Grouping & Sorting */}
+          <SurfaceGlowCard className="p-4 sm:p-5">
+            <ColumnCustomizer
+              dataset={config.dataset}
+              columns={config.columns}
+              sortBy={config.sortBy}
+              sortDirection={config.sortDirection}
+              grouping={config.grouping}
+              sheetMode={config.sheetMode}
+              dateFormat={config.dateFormat}
+              includeSerialNumbers={config.includeSerialNumbers}
+              includeProofLinks={config.includeProofLinks}
+              onChangeColumns={(columns) => setConfig((prev) => ({ ...prev, columns }))}
+              onChangeOptions={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+              onResetDefaults={() =>
+                setConfig((prev) => ({
+                  ...prev,
+                  columns: buildDefaultColumnsForDataset(prev.dataset, selectedTemplate),
+                  dateFormat: selectedTemplate.dateFormat,
+                }))
+              }
+            />
+          </SurfaceGlowCard>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <AnimatedButton
+              variant="secondary"
+              onClick={() => setActiveStep('scope')}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Scope &amp; Filters</span>
+            </AnimatedButton>
+            <AnimatedButton
+              variant="primary"
+              onClick={() => setActiveStep('preview')}
+            >
+              <span>Next: Preview &amp; Export</span>
+              <ArrowRight className="h-4 w-4" />
+            </AnimatedButton>
+          </div>
         </div>
-      </SurfaceGlowCard>
+      )}
 
-      {/* 4. Customizable Columns & Grouping */}
-      <SurfaceGlowCard className="p-4 sm:p-5">
-        <ColumnCustomizer
-          dataset={config.dataset}
-          columns={config.columns}
-          sortBy={config.sortBy}
-          sortDirection={config.sortDirection}
-          grouping={config.grouping}
-          sheetMode={config.sheetMode}
-          dateFormat={config.dateFormat}
-          includeSerialNumbers={config.includeSerialNumbers}
-          includeProofLinks={config.includeProofLinks}
-          onChangeColumns={(columns) => setConfig((prev) => ({ ...prev, columns }))}
-          onChangeOptions={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
-          onResetDefaults={() =>
-            setConfig((prev) => ({
-              ...prev,
-              columns: buildDefaultColumnsForDataset(prev.dataset, selectedTemplate),
-              dateFormat: selectedTemplate.dateFormat,
-            }))
-          }
-        />
-      </SurfaceGlowCard>
-
-      {/* 5. Preview, Blank Download, & Final Report Generation */}
-      <ReportPreviewCard
-        config={config}
-        template={selectedTemplate}
-        groups={previewResult.groups}
-        totalRows={previewResult.totalRows}
-        scopeSummary={scopeSummary}
-        generateStatus={generateStatus}
-        blankDownloading={blankDownloading}
-        onChangeFormat={(format) => setConfig((prev) => ({ ...prev, format }))}
-        onDownloadBlank={() => void handleDownloadBlank()}
-        onGenerateReport={() => void handleGenerateReport()}
-      />
-
-      {/* 6. Recent Audit / Export Activity */}
-      {exportLogs.length > 0 && (
-        <SurfaceGlowCard className="p-4 sm:p-5 space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-            <Calendar className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-            <span>Recent Report Exports Audit</span>
+      {/* STEP 3: Preview & Export */}
+      {activeStep === 'preview' && (
+        <div className="space-y-5">
+          {/* Save Preset Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Review the live output below, export a populated file or blank template, or save this setup for reuse.
+            </p>
+            <AnimatedButton
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowPresetForm((v) => !v)}
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              <span>Save Preset</span>
+            </AnimatedButton>
           </div>
-          <div className="divide-y divide-[var(--border-hairline)]/60 text-xs">
-            {exportLogs.slice(0, 6).map((exp) => (
-              <div
-                key={exp.id}
-                className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <span className="font-medium text-[var(--text-primary)]">{exp.fileName}</span>{' '}
-                  <span className="text-[11px] text-[var(--text-secondary)]">
-                    · {exp.exportType === 'blank_template' ? 'Blank Format' : `${exp.recordCount} rows`} ·{' '}
-                    {exp.templateName}
-                  </span>
+
+          {showPresetForm && (
+            <SurfaceGlowCard className="p-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                <FormInput
+                  label="Preset Name"
+                  placeholder="e.g. III BCA ISO F16 Odd Sem"
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {isHod && (
+                    <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer mr-2">
+                      <input
+                        type="checkbox"
+                        checked={presetShared}
+                        onChange={(e) => setPresetShared(e.target.checked)}
+                      />
+                      <span>Share with BCA staff</span>
+                    </label>
+                  )}
+                  <AnimatedButton variant="primary" size="sm" onClick={() => void handleSavePreset()}>
+                    Save Configuration
+                  </AnimatedButton>
+                  <AnimatedButton variant="ghost" size="sm" onClick={() => setShowPresetForm(false)}>
+                    Cancel
+                  </AnimatedButton>
                 </div>
-                <span className="shrink-0 text-[11px] text-[var(--text-tertiary)]">
-                  {exp.actorName} · {formatRelativeTime(exp.createdAt)}
-                </span>
               </div>
-            ))}
+            </SurfaceGlowCard>
+          )}
+
+          {/* Preview, Blank Download, & Final Report Generation */}
+          <ReportPreviewCard
+            config={config}
+            template={selectedTemplate}
+            groups={previewResult.groups}
+            totalRows={previewResult.totalRows}
+            scopeSummary={scopeSummary}
+            generateStatus={generateStatus}
+            blankDownloading={blankDownloading}
+            onChangeFormat={(format) => setConfig((prev) => ({ ...prev, format }))}
+            onDownloadBlank={() => void handleDownloadBlank()}
+            onGenerateReport={() => void handleGenerateReport()}
+          />
+
+          {/* Recent Audit / Export Activity */}
+          {exportLogs.length > 0 && (
+            <SurfaceGlowCard className="p-4 sm:p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                <Calendar className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span>Recent Report Exports Audit</span>
+              </div>
+              <div className="divide-y divide-[var(--border-hairline)]/60 text-xs">
+                {exportLogs.slice(0, 6).map((exp) => (
+                  <div
+                    key={exp.id}
+                    className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-medium text-[var(--text-primary)]">{exp.fileName}</span>{' '}
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        · {exp.exportType === 'blank_template' ? 'Blank Format' : `${exp.recordCount} rows`} ·{' '}
+                        {exp.templateName}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[11px] text-[var(--text-tertiary)]">
+                      {exp.actorName} · {formatRelativeTime(exp.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </SurfaceGlowCard>
+          )}
+
+          <div className="flex justify-start">
+            <AnimatedButton
+              variant="secondary"
+              onClick={() => setActiveStep('template')}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Template &amp; Columns</span>
+            </AnimatedButton>
           </div>
-        </SurfaceGlowCard>
+        </div>
       )}
 
       {templateModalMode && (

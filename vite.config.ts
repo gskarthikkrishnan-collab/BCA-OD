@@ -19,6 +19,7 @@ export default defineConfig({
           motion: ['motion'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
           pdf: ['pdf-lib', 'qrcode'],
+          excel: ['exceljs', 'jszip'],
         },
       },
     },

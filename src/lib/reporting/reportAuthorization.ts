@@ -33,31 +33,14 @@ export function isFacultyAuthorizedForRequest(faculty: UserProfile, req: OdReque
 export function assertUserCanRunReportConfig(
   actor: UserProfile,
   config: ReportQueryConfig,
-  template?: ReportTemplate,
+  _template?: ReportTemplate,
 ): void {
   if (!actor.isActive) {
     throw new Error('Your account is inactive and cannot generate reports.');
   }
 
   if (actor.role === 'student') {
-    if (config.dataset === 'class_department_stats') {
-      throw new Error('Class and department statistical reports are restricted to staff and HOD.');
-    }
-    if (
-      config.scope.mode !== 'self' &&
-      !(config.scope.mode === 'single_student' && config.scope.studentId === actor.uid) &&
-      !(
-        config.scope.mode === 'multiple_students' &&
-        config.scope.studentIds?.length === 1 &&
-        config.scope.studentIds[0] === actor.uid
-      )
-    ) {
-      throw new Error('Students may only generate reports for their own OD records.');
-    }
-    if (template && !template.studentAllowed && template.ownerId !== actor.uid) {
-      throw new Error('This template is restricted to authorized staff and HOD.');
-    }
-    return;
+    throw new Error('Report generation is available to authorized staff only.');
   }
 
   if (config.scope.departmentId && config.scope.departmentId !== actor.departmentId) {
@@ -78,8 +61,10 @@ export function filterAuthorizedOdRequests(
 
   // Step 1: Strict authorization perimeter
   const roleScoped = allRequests.filter((req) => {
-    if (actor.role === 'student') return req.studentId === actor.uid;
-    if (actor.role === 'hod') return req.departmentId === actor.departmentId;
+    if (actor.role === 'student') return false;
+    if (actor.role === 'hod' || actor.role === 'lab_assistant') {
+      return req.departmentId === actor.departmentId;
+    }
     return isFacultyAuthorizedForRequest(actor, req);
   });
 
@@ -161,7 +146,9 @@ export function filterAuthorizedOdRequests(
     if (scope.eventCategories && scope.eventCategories.length > 0) {
       if (!scope.eventCategories.includes(req.eventCategory as never)) return false;
     }
-    if (scope.statuses && scope.statuses.length > 0 && !scope.statuses.includes(req.status)) {
+    if (scope.statuses && scope.statuses.length > 0) {
+      if (!scope.statuses.includes(req.status)) return false;
+    } else if (req.status === 'draft') {
       return false;
     }
     if (scope.completionStatuses && scope.completionStatuses.length > 0) {

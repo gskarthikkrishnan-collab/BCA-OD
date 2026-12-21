@@ -18,6 +18,45 @@ describe('Google Email Domain & Staff Role Policy', () => {
       allowed: true,
       role: 'faculty',
     });
+    expect(resolveAuthorizedRole('sumanseervi30628@gmail.com')).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
+    expect(resolveAuthorizedRole(' SUMANSEERVI30628@GMAIL.COM ')).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
+  });
+
+  it('assigns Lab Assistant role to designated lab assistant email list', () => {
+    expect(resolveAuthorizedRole('coderkarthik01@gmail.com')).toEqual({
+      allowed: true,
+      role: 'lab_assistant',
+    });
+    expect(resolveAuthorizedRole(' CODERKARTHIK01@GMAIL.COM ')).toEqual({
+      allowed: true,
+      role: 'lab_assistant',
+    });
+  });
+
+  it('supports dynamic faculty and lab_assistant allowlists from admin settings', () => {
+    expect(
+      resolveAuthorizedRole('new.faculty@gmail.com', {
+        facultyEmails: ['new.faculty@gmail.com'],
+      }),
+    ).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
+
+    expect(
+      resolveAuthorizedRole('lab.assist@gmail.com', {
+        labAssistantEmails: ['lab.assist@gmail.com'],
+      }),
+    ).toEqual({
+      allowed: true,
+      role: 'lab_assistant',
+    });
   });
 
   it('allows any @alphagroup.edu email as Student unless listed as staff', () => {

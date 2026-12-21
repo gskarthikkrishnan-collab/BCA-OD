@@ -699,7 +699,7 @@ export function InternalOdWizard({
                   <span className="text-[var(--text-secondary)]">OD Period</span>
                   <span className="text-right font-medium text-[var(--text-primary)]">
                     {formatDateRange(form.odStartDate, form.odEndDate)} ·{' '}
-                    {durationLabel(form.durationType)}
+                    {durationLabel(form.durationType)} · {form.startTime}–{form.endTime}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-2.5">

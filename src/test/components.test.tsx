@@ -16,10 +16,13 @@ import { TEST_REQUESTS } from './fixtures';
 describe('UI, Motion & Scanner Components', () => {
   it('renders semantic status badges cleanly', () => {
     const { rerender } = render(<StatusBadge status="approved" />);
-    expect(screen.getByText('Approved')).toBeInTheDocument();
+    expect(screen.getByText('Fully Approved / Completed')).toBeInTheDocument();
+
+    rerender(<StatusBadge status="partially_approved" />);
+    expect(screen.getByText('Partially Approved')).toBeInTheDocument();
 
     rerender(<StatusBadge status="pending_faculty" />);
-    expect(screen.getByText('Pending Review')).toBeInTheDocument();
+    expect(screen.getByText('Pending Approval')).toBeInTheDocument();
 
     rerender(<StatusBadge status="rejected_by_faculty" />);
     expect(screen.getByText('Rejected (Staff)')).toBeInTheDocument();
@@ -92,8 +95,9 @@ describe('UI, Motion & Scanner Components', () => {
   it('renders full approval timeline stages', () => {
     render(<ApprovalTimeline request={TEST_REQUESTS.approved} />);
     expect(screen.getByText('Submitted')).toBeInTheDocument();
-    expect(screen.getByText('Staff / HOD Review')).toBeInTheDocument();
-    expect(screen.getByText('Approved')).toBeInTheDocument();
+    expect(screen.getByText('Initial Approval (Staff / HOD)')).toBeInTheDocument();
+    expect(screen.getByText('Event Completion Confirmation')).toBeInTheDocument();
+    expect(screen.getByText('Fully Approved / Completed')).toBeInTheDocument();
   });
 
   it('renders floating pill navigation cleanly with accessible links and active state', () => {
@@ -203,7 +207,7 @@ describe('UI, Motion & Scanner Components', () => {
     expect(screen.getByText('Technical Work')).toBeInTheDocument();
     expect(screen.getByText(TEST_REQUESTS.internalApproved.workTitle!)).toBeInTheDocument();
     expect(screen.getByText('Dr. Meera Nair')).toBeInTheDocument();
-    expect(screen.getByText('Approved')).toBeInTheDocument();
+    expect(screen.getByText('Fully Approved / Completed')).toBeInTheDocument();
     expect(screen.getByText('Proof not required')).toBeInTheDocument();
 
     expect(screen.queryByText(/Upload Completion Proof/i)).toBeNull();
@@ -220,21 +224,19 @@ describe('UI, Motion & Scanner Components', () => {
     expect(logo).toHaveClass('h-9', 'w-9');
   });
 
-  it('shows Submit Certificate action and Staff Download button for Event Participation ODs', async () => {
-    const onSubmitCert = vi.fn();
+  it('shows Awaiting Event Completion Confirmation for partially approved ODs and hides student certificate upload', async () => {
     const { rerender } = render(
       <MemoryRouter>
         <RequestCard
-          request={TEST_REQUESTS.approved}
+          request={{ ...TEST_REQUESTS.approved, status: 'partially_approved' }}
           onTrack={vi.fn()}
-          onSubmitCertificate={onSubmitCert}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Certificate Pending')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Submit Certificate/i }));
-    expect(onSubmitCert).toHaveBeenCalledWith(TEST_REQUESTS.approved);
+    expect(screen.getByText('Partially Approved')).toBeInTheDocument();
+    expect(screen.getByText('Awaiting Event Completion Confirmation')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Submit Certificate/i })).toBeNull();
 
     rerender(
       <MemoryRouter>

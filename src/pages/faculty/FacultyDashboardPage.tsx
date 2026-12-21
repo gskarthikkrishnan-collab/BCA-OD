@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Check, CheckSquare, FileSpreadsheet, QrCode, Search, X } from 'lucide-react';
+import { Check, CheckCircle2, CheckSquare, FileSpreadsheet, QrCode, Search, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useOdRequests, useReviewOdMutation } from '@/hooks/useOdRequests';
@@ -10,13 +10,14 @@ import { cn } from '@/lib/utils';
 import { PageTransition } from '@/components/layout/PageTransition';
 import { SurfaceGlowCard } from '@/components/ui/SurfaceGlowCard';
 import { RequestCard } from '@/components/od/RequestCard';
+import { CompletionModal } from '@/components/od/CompletionModal';
 import { AnimatedButton } from '@/components/ui/AnimatedButton';
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { OdRequest } from '@/types/domain';
 
-type QueueTab = 'pending' | 'history';
+type QueueTab = 'pending' | 'partially_approved' | 'history';
 
 export function FacultyDashboardPage() {
   const { user } = useAuth();
@@ -34,6 +35,7 @@ export function FacultyDashboardPage() {
     request: OdRequest;
     decision: 'approve' | 'reject';
   } | null>(null);
+  const [completionTarget, setCompletionTarget] = useState<OdRequest | null>(null);
 
   const pendingQueue = useMemo(
     () =>
@@ -43,6 +45,10 @@ export function FacultyDashboardPage() {
           r.status === 'pending_faculty' ||
           r.status === 'pending_hod',
       ),
+    [requests],
+  );
+  const partiallyApprovedQueue = useMemo(
+    () => requests.filter((r) => r.status === 'partially_approved'),
     [requests],
   );
   const reviewedHistory = useMemo(
@@ -62,7 +68,12 @@ export function FacultyDashboardPage() {
   }, [requests]);
 
   const activeList = useMemo(() => {
-    const base = tab === 'pending' ? pendingQueue : reviewedHistory;
+    const base =
+      tab === 'pending'
+        ? pendingQueue
+        : tab === 'partially_approved'
+          ? partiallyApprovedQueue
+          : reviewedHistory;
     const q = search.trim().toLowerCase();
     return base.filter((req) => {
       if (sectionFilter !== 'all' && req.studentSnapshot.section !== sectionFilter) return false;
@@ -82,7 +93,7 @@ export function FacultyDashboardPage() {
         req.studentSnapshot.registerNumber.toLowerCase().includes(q)
       );
     });
-  }, [tab, pendingQueue, reviewedHistory, sectionFilter, dateFilter, search]);
+  }, [tab, pendingQueue, partiallyApprovedQueue, reviewedHistory, sectionFilter, dateFilter, search]);
 
   if (isLoading || !user) return <DashboardSkeleton />;
 
@@ -91,7 +102,7 @@ export function FacultyDashboardPage() {
     const { request, decision } = dialogTarget;
     const toastId = showToast({
       variant: 'pending',
-      title: decision === 'approve' ? 'Approving official OD...' : 'Recording rejection...',
+      title: decision === 'approve' ? 'Granting initial approval...' : 'Recording rejection...',
       description: request.studentSnapshot.name,
     });
     try {
@@ -102,10 +113,13 @@ export function FacultyDashboardPage() {
       });
       updateToast(toastId, {
         variant: 'success',
-        title: decision === 'approve' ? 'OD Approved · Pass Issued' : 'Request declined',
-        description: updated.approvalRef
-          ? `${updated.approvalRef} · ${request.studentSnapshot.name}`
-          : `${request.studentSnapshot.name} · ${request.eventName}`,
+        title:
+          decision === 'approve'
+            ? updated.status === 'partially_approved'
+              ? 'Partially Approved · Awaiting Event Completion'
+              : 'Stage Verified'
+            : 'Request declined',
+        description: `${request.studentSnapshot.name} · ${request.eventName}`,
       });
     } catch (err) {
       updateToast(toastId, {
@@ -172,11 +186,12 @@ export function FacultyDashboardPage() {
 
       {/* Tabs + Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid w-full grid-cols-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
+        <div className="grid w-full grid-cols-3 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
           {(
             [
               { id: 'pending', label: `Pending (${pendingQueue.length})` },
-              { id: 'history', label: `History (${reviewedHistory.length})` },
+              { id: 'partially_approved', label: `Partial (${partiallyApprovedQueue.length})` },
+              { id: 'history', label: `Completed (${reviewedHistory.length})` },
             ] as const
           ).map((item) => {
             const active = tab === item.id;
@@ -283,10 +298,20 @@ export function FacultyDashboardPage() {
                       >
                         <Check className="h-3.5 w-3.5" />
                         <span>
-                          {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve OD'}
+                          {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve (Initial)'}
                         </span>
                       </AnimatedButton>
                     </>
+                  ) : req.status === 'partially_approved' ? (
+                    <AnimatedButton
+                      variant="primary"
+                      size="sm"
+                      className="flex-1 h-9 sm:h-8 sm:flex-none"
+                      onClick={() => setCompletionTarget(req)}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Complete OD</span>
+                    </AnimatedButton>
                   ) : undefined
                 }
               />
@@ -295,23 +320,29 @@ export function FacultyDashboardPage() {
         </motion.div>
       )}
 
+      <CompletionModal
+        open={Boolean(completionTarget)}
+        onClose={() => setCompletionTarget(null)}
+        requests={completionTarget ? [completionTarget] : []}
+      />
+
       <ConfirmationDialog
         open={Boolean(dialogTarget)}
         onClose={() => setDialogTarget(null)}
         title={
           dialogTarget?.decision === 'approve'
-            ? 'Approve On-Duty Request'
+            ? 'Grant Initial Approval'
             : 'Decline OD Application'
         }
         description={
           dialogTarget
             ? dialogTarget.request.odType === 'internal_department_work'
-              ? `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.workTitle ?? dialogTarget.request.eventName}. Confirm this departmental work is legitimate before issuing approval.`
-              : `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.eventName}`
+              ? `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.workTitle ?? dialogTarget.request.eventName}. Status will move to Partially Approved until event completion is confirmed.`
+              : `${dialogTarget.request.studentSnapshot.name} (${dialogTarget.request.studentSnapshot.registerNumber}) · ${dialogTarget.request.eventName}. Status will move to Partially Approved (Awaiting Event Completion Confirmation).`
             : ''
         }
         confirmLabel={
-          dialogTarget?.decision === 'approve' ? 'Issue Official OD' : 'Confirm Rejection'
+          dialogTarget?.decision === 'approve' ? 'Approve (Partially)' : 'Confirm Rejection'
         }
         tone={dialogTarget?.decision === 'approve' ? 'approve' : 'reject'}
         requireReason={dialogTarget?.decision === 'reject'}

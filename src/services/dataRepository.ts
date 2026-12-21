@@ -1,8 +1,12 @@
 import { isFirebaseConfigured } from './firebase/config';
 import {
+  firebaseCompleteOdRequests,
+  firebaseDeleteOdRequest,
   firebaseGetApprovalHistory,
   firebaseGetOdRequest,
   firebaseGetSystemSettings,
+  firebaseHodOverrideOdStatus,
+  firebaseListAllDepartmentUsers,
   firebaseListDepartments,
   firebaseListFaculty,
   firebaseListNotifications,
@@ -17,8 +21,11 @@ import {
   firebaseSubscribeOdRequest,
   firebaseSubscribeOdRequests,
   firebaseSubscribeStaff,
+  firebaseUpdateRoleAllowlist,
   firebaseVerifyCompletionEvidence,
   firebaseVerifyOdRef,
+  type CompleteOdRequestsInput,
+  type HodOverrideTargetStatus,
 } from './firebase/odService';
 import { uploadDocumentToCloudinary } from './cloudinary/uploadService';
 import { buildClientPreviewOdPdf, triggerPdfDownload } from '@/lib/pdfDocument';
@@ -126,6 +133,21 @@ export const dataRepository = {
     return firebaseReviewOdRequest(actor, { requestId, decision, comments });
   },
 
+  async hodOverrideOdStatus(
+    actor: UserProfile,
+    requestId: string,
+    nextStatus: HodOverrideTargetStatus,
+    comments?: string,
+  ): Promise<OdRequest> {
+    assertFirebaseReady();
+    return firebaseHodOverrideOdStatus(actor, { requestId, nextStatus, comments });
+  },
+
+  async deleteOdRequest(actor: UserProfile, requestId: string): Promise<void> {
+    assertFirebaseReady();
+    return firebaseDeleteOdRequest(actor, requestId);
+  },
+
   async submitSportsCompletion(
     user: UserProfile,
     input: {
@@ -139,6 +161,14 @@ export const dataRepository = {
   ): Promise<OdRequest> {
     assertFirebaseReady();
     return firebaseSubmitCompletionEvidence(user, input);
+  },
+
+  async completeOdRequests(
+    actor: UserProfile,
+    input: CompleteOdRequestsInput,
+  ): Promise<OdRequest[]> {
+    assertFirebaseReady();
+    return firebaseCompleteOdRequests(actor, input);
   },
 
   async verifySportsCompletion(
@@ -225,5 +255,18 @@ export const dataRepository = {
 
   async getSystemSettings(): Promise<SystemSettings> {
     return firebaseGetSystemSettings();
+  },
+
+  async listAllDepartmentUsers(departmentId?: string): Promise<UserProfile[]> {
+    assertFirebaseReady();
+    return firebaseListAllDepartmentUsers(departmentId);
+  },
+
+  async updateRoleAllowlist(input: {
+    facultyEmails: string[];
+    labAssistantEmails: string[];
+  }): Promise<{ facultyEmails: string[]; labAssistantEmails: string[] }> {
+    assertFirebaseReady();
+    return firebaseUpdateRoleAllowlist(input);
   },
 };

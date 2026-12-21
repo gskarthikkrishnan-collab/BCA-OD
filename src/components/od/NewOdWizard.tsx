@@ -264,6 +264,7 @@ function EventParticipationWizard({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitStatus, setSubmitStatus] = useState<MorphButtonStatus>('idle');
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState<OdRequest | null>(null);
   const [submittedAtTime, setSubmittedAtTime] = useState<string | null>(null);
 
@@ -385,6 +386,7 @@ function EventParticipationWizard({
     });
 
     try {
+      setIsSavingDraft(saveAsDraft);
       const [created] = await Promise.all([
         submitMutation.mutateAsync({
           payload: {
@@ -771,7 +773,9 @@ function EventParticipationWizard({
                           ? 'Saved to Drafts'
                           : 'Submitted for Review'
                         : submitStatus === 'loading'
-                          ? 'Submitting to Staff & HOD'
+                          ? isSavingDraft
+                            ? 'Saving draft...'
+                            : 'Submitting to Staff & HOD'
                           : 'Sending to Staff & HOD'}
                     </motion.span>
                   </AnimatePresence>

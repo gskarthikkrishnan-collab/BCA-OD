@@ -1,13 +1,16 @@
-export type UserRole = 'student' | 'faculty' | 'hod';
+export type UserRole = 'student' | 'faculty' | 'hod' | 'lab_assistant';
 
 export type OdStatus =
   | 'draft'
   | 'pending_coordinator'
   | 'pending_faculty'
   | 'pending_hod'
+  | 'partially_approved'
   | 'approved'
   | 'rejected_by_faculty'
   | 'rejected_by_hod';
+
+export type CompletionMethod = 'with_documents' | 'without_documents';
 
 export type OdType = 'event_participation' | 'internal_department_work' | 'sports';
 
@@ -178,13 +181,19 @@ export interface OdRequest {
   proofRequired?: boolean;
   completionVerificationRequired?: boolean;
   completionStatus?: CompletionStatus;
+  completionMethod?: CompletionMethod;
+  completionMethodLabel?: string;
+  completionWithoutProofReason?: string;
+  completionEventGroupKey?: string;
   completionAttachments?: AttachmentRecord[];
   completionNotes?: string;
   completionSubmittedAt?: string;
   completionVerifiedBy?: string;
   completionVerifiedByName?: string;
+  completionVerifiedByRole?: UserRole;
   completionVerifiedAt?: string;
   completionReviewNotes?: string;
+  partiallyApprovedAt?: string;
 
   /** Shared / Event Participation OD metadata */
   eventName: string;
@@ -242,6 +251,12 @@ export interface ApprovalHistoryEntry {
   previousStatus: OdStatus | null;
   newStatus: OdStatus;
   comments?: string;
+  completionMethod?: CompletionMethod;
+  completionMethodLabel?: string;
+  withoutProofReason?: string;
+  eventName?: string;
+  associatedStudents?: string[];
+  attachmentNames?: string[];
   timestamp: string;
 }
 
@@ -266,6 +281,8 @@ export interface SystemSettings {
   permittedCategories: EventCategory[];
   activeAcademicYear: string;
   autoNotifyEmail: boolean;
+  facultyEmails?: string[];
+  labAssistantEmails?: string[];
   updatedAt: string;
 }
 
