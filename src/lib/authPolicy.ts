@@ -18,6 +18,7 @@ export const HOD_EMAIL = 'gskarthikkrishnan@gmail.com';
 export const FACULTY_EMAILS: readonly string[] = [
   'karthikkrishnangs@gmail.com',
   'sumanseervi30628@gmail.com',
+  'pavithrasam27@gmail.com',
 ];
 
 /**
@@ -30,7 +31,9 @@ export const LAB_ASSISTANT_EMAILS: readonly string[] = [
 
 export interface DynamicRoleAllowlist {
   facultyEmails?: readonly string[];
+  removedFacultyEmails?: readonly string[];
   labAssistantEmails?: readonly string[];
+  roleOverrides?: Record<string, UserRole>;
 }
 
 export interface EmailAuthorizationResult {
@@ -59,10 +62,25 @@ export function resolveAuthorizedRole(
     return { allowed: true, role: 'hod' };
   }
 
-  const allFaculty = new Set([
-    ...FACULTY_EMAILS.map((e) => normalizeEmail(e)),
-    ...(dynamicAllowlist?.facultyEmails ?? []).map((e) => normalizeEmail(e)),
-  ]);
+  const overrideRole = dynamicAllowlist?.roleOverrides?.[email];
+  if (
+    overrideRole === 'student' ||
+    overrideRole === 'faculty' ||
+    overrideRole === 'hod' ||
+    overrideRole === 'lab_assistant'
+  ) {
+    return { allowed: true, role: overrideRole };
+  }
+
+  const removedFaculty = new Set(
+    (dynamicAllowlist?.removedFacultyEmails ?? []).map((e) => normalizeEmail(e)).filter(Boolean),
+  );
+  const allFaculty = new Set(
+    [
+      ...FACULTY_EMAILS.map((e) => normalizeEmail(e)),
+      ...(dynamicAllowlist?.facultyEmails ?? []).map((e) => normalizeEmail(e)),
+    ].filter((e) => e && !removedFaculty.has(e)),
+  );
   if (allFaculty.has(email)) {
     return { allowed: true, role: 'faculty' };
   }

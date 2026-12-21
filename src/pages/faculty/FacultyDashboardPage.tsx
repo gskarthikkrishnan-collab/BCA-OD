@@ -36,6 +36,7 @@ export function FacultyDashboardPage() {
     decision: 'approve' | 'reject';
   } | null>(null);
   const [completionTarget, setCompletionTarget] = useState<OdRequest | null>(null);
+  const hasApprovalAccess = user?.role !== 'faculty' || user?.canApprove !== false;
 
   const pendingQueue = useMemo(
     () =>
@@ -184,6 +185,16 @@ export function FacultyDashboardPage() {
         </div>
       </div>
 
+      {/* Approval Access Warning */}
+      {!hasApprovalAccess && (
+        <SurfaceGlowCard tone="pending" className="p-3.5 text-xs text-[var(--text-primary)]">
+          <p className="font-semibold">Approval access not granted</p>
+          <p className="mt-0.5 text-[var(--text-secondary)]">
+            Your HOD has disabled OD approval access for your account. You can view requests and reports, but cannot approve, reject, or complete ODs until approval access is granted.
+          </p>
+        </SurfaceGlowCard>
+      )}
+
       {/* Tabs + Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="grid w-full grid-cols-3 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1 sm:inline-flex sm:w-auto">
@@ -277,42 +288,44 @@ export function FacultyDashboardPage() {
                 showStudent
                 onTrack={(r) => navigate(`/requests/${r.id}`)}
                 footerActions={
-                  req.status === 'pending_coordinator' ||
-                  req.status === 'pending_faculty' ||
-                  req.status === 'pending_hod' ? (
-                    <>
-                      <AnimatedButton
-                        variant="danger"
-                        size="sm"
-                        className="flex-1 h-9 sm:h-8 sm:flex-none"
-                        onClick={() => setDialogTarget({ request: req, decision: 'reject' })}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        <span>Reject</span>
-                      </AnimatedButton>
+                  !hasApprovalAccess ? undefined : (
+                    req.status === 'pending_coordinator' ||
+                    req.status === 'pending_faculty' ||
+                    req.status === 'pending_hod' ? (
+                      <>
+                        <AnimatedButton
+                          variant="danger"
+                          size="sm"
+                          className="flex-1 h-9 sm:h-8 sm:flex-none"
+                          onClick={() => setDialogTarget({ request: req, decision: 'reject' })}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>Reject</span>
+                        </AnimatedButton>
+                        <AnimatedButton
+                          variant="primary"
+                          size="sm"
+                          className="flex-1 h-9 sm:h-8 sm:flex-none"
+                          onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>
+                            {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve (Initial)'}
+                          </span>
+                        </AnimatedButton>
+                      </>
+                    ) : req.status === 'partially_approved' ? (
                       <AnimatedButton
                         variant="primary"
                         size="sm"
                         className="flex-1 h-9 sm:h-8 sm:flex-none"
-                        onClick={() => setDialogTarget({ request: req, decision: 'approve' })}
+                        onClick={() => setCompletionTarget(req)}
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        <span>
-                          {req.status === 'pending_coordinator' ? 'Verify Activity' : 'Approve (Initial)'}
-                        </span>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Complete OD</span>
                       </AnimatedButton>
-                    </>
-                  ) : req.status === 'partially_approved' ? (
-                    <AnimatedButton
-                      variant="primary"
-                      size="sm"
-                      className="flex-1 h-9 sm:h-8 sm:flex-none"
-                      onClick={() => setCompletionTarget(req)}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Complete OD</span>
-                    </AnimatedButton>
-                  ) : undefined
+                    ) : undefined
+                  )
                 }
               />
             </motion.div>

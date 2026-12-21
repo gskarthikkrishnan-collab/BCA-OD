@@ -98,6 +98,7 @@ export interface UserProfile {
   section?: string;
   classAdvisorId?: string;
   photoURL?: string;
+  canApprove?: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -282,6 +283,9 @@ export interface SystemSettings {
   activeAcademicYear: string;
   autoNotifyEmail: boolean;
   facultyEmails?: string[];
+  removedFacultyEmails?: string[];
+  facultyApprovalAccess?: Record<string, boolean>;
+  roleOverrides?: Record<string, UserRole>;
   labAssistantEmails?: string[];
   updatedAt: string;
 }

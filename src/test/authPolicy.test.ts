@@ -26,6 +26,14 @@ describe('Google Email Domain & Staff Role Policy', () => {
       allowed: true,
       role: 'faculty',
     });
+    expect(resolveAuthorizedRole('pavithrasam27@gmail.com')).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
+    expect(resolveAuthorizedRole(' PAVITHRASAM27@GMAIL.COM ')).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
   });
 
   it('assigns Lab Assistant role to designated lab assistant email list', () => {
@@ -52,6 +60,32 @@ describe('Google Email Domain & Staff Role Policy', () => {
     expect(
       resolveAuthorizedRole('lab.assist@gmail.com', {
         labAssistantEmails: ['lab.assist@gmail.com'],
+      }),
+    ).toEqual({
+      allowed: true,
+      role: 'lab_assistant',
+    });
+  });
+
+  it('supports removing core faculty emails and assigning role overrides from HOD settings', () => {
+    expect(
+      resolveAuthorizedRole('pavithrasam27@gmail.com', {
+        removedFacultyEmails: ['pavithrasam27@gmail.com'],
+      }).allowed,
+    ).toBe(false);
+
+    expect(
+      resolveAuthorizedRole('22cs041@alphagroup.edu', {
+        roleOverrides: { '22cs041@alphagroup.edu': 'faculty' },
+      }),
+    ).toEqual({
+      allowed: true,
+      role: 'faculty',
+    });
+
+    expect(
+      resolveAuthorizedRole('pavithrasam27@gmail.com', {
+        roleOverrides: { 'pavithrasam27@gmail.com': 'lab_assistant' },
       }),
     ).toEqual({
       allowed: true,

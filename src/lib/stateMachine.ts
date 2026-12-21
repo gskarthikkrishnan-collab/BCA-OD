@@ -35,7 +35,7 @@ export interface TransitionAuthorizationInput {
     | 'assignedFacultyId'
     | 'sportsCoordinatorId'
   >;
-  actor: Pick<UserProfile, 'uid' | 'role' | 'departmentId' | 'isActive'>;
+  actor: Pick<UserProfile, 'uid' | 'role' | 'departmentId' | 'isActive' | 'canApprove'>;
   nextStatus: OdStatus;
   rejectionReason?: string;
 }
@@ -138,6 +138,12 @@ export function assertTransitionAuthorized({
 
   // Event completion confirmation stage (partially_approved -> approved)
   if (request.status === 'partially_approved' && nextStatus === 'approved') {
+    if (actor.role === 'faculty' && actor.canApprove === false) {
+      throw new ApprovalStateError(
+        'APPROVAL_ACCESS_REQUIRED',
+        'Your account does not currently have OD approval permission. Contact your HOD to grant approval access.',
+      );
+    }
     const canComplete =
       (actor.role === 'lab_assistant' || actor.role === 'faculty' || actor.role === 'hod') &&
       actor.departmentId === request.departmentId;
@@ -152,6 +158,12 @@ export function assertTransitionAuthorized({
 
   // Coordinator verification stage (when multi-stage Sports workflow is configured)
   if (request.status === 'pending_coordinator') {
+    if (actor.role === 'faculty' && actor.canApprove === false) {
+      throw new ApprovalStateError(
+        'APPROVAL_ACCESS_REQUIRED',
+        'Your account does not currently have OD approval permission. Contact your HOD to grant approval access.',
+      );
+    }
     const isCoordinator =
       (actor.role === 'faculty' || actor.role === 'hod') &&
       actor.departmentId === request.departmentId &&
@@ -178,6 +190,12 @@ export function assertTransitionAuthorized({
 
     let isAuthorizedFaculty = false;
     if (actor.role === 'faculty' && actor.departmentId === request.departmentId) {
+      if (actor.canApprove === false) {
+        throw new ApprovalStateError(
+          'APPROVAL_ACCESS_REQUIRED',
+          'Your account does not currently have OD approval permission. Contact your HOD to grant approval access.',
+        );
+      }
       if (isInternal) {
         isAuthorizedFaculty = Boolean(request.assignedFacultyId) && actor.uid === request.assignedFacultyId;
       } else if (isSports) {
