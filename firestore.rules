@@ -4,53 +4,65 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null && request.auth.token.email is string;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function hasSystemSettings() {
+      return exists(/databases/$(database)/documents/systemSettings/global);
+    }
+
+    function systemSettingsData() {
+      return get(/databases/$(database)/documents/systemSettings/global).data;
+    }
+
+    function isEmailInSettingsList(field) {
+      return hasSystemSettings() &&
+        systemSettingsData().get(field, []) is list &&
+        authEmail() in systemSettingsData().get(field, []);
     }
 
     // Update HOD and Faculty allowlists here to match src/lib/authPolicy.ts
     function isHodEmail() {
-      return isSignedIn() && request.auth.token.email == 'gskarthikkrishnan@gmail.com';
+      return isSignedIn() && authEmail() == 'gskarthikkrishnan@gmail.com';
     }
 
     function isFacultyEmail() {
       return isSignedIn() && (
-        !(
-          exists(/databases/$(database)/documents/systemSettings/global) &&
-          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('removedFacultyEmails', [])
-        ) &&
+        !isEmailInSettingsList('removedFacultyEmails') &&
         (
-          request.auth.token.email in [
+          authEmail() in [
             'karthikkrishnangs@gmail.com',
             'sumanseervi30628@gmail.com',
             'pavithrasam27@gmail.com'
           ] ||
-          (
-            exists(/databases/$(database)/documents/systemSettings/global) &&
-            request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('facultyEmails', [])
-          )
+          isEmailInSettingsList('facultyEmails')
         )
       );
     }
 
     function isLabAssistantEmail() {
       return isSignedIn() && (
-        request.auth.token.email in [
+        authEmail() in [
           'coderkarthik01@gmail.com'
         ] ||
-        (
-          exists(/databases/$(database)/documents/systemSettings/global) &&
-          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('labAssistantEmails', [])
-        )
+        isEmailInSettingsList('labAssistantEmails')
       );
     }
 
     function isAlphaDomain() {
-      return isSignedIn() && request.auth.token.email.matches('.*@alphagroup\\.edu$');
+      return isSignedIn() && authEmail().matches('.*@alphagroup\\.edu$');
     }
 
     function roleOverrideForEmail() {
-      return exists(/databases/$(database)/documents/systemSettings/global)
-        ? get(/databases/$(database)/documents/systemSettings/global).data.get('roleOverrides', {}).get(request.auth.token.email, '')
+      return (
+        hasSystemSettings() &&
+        systemSettingsData().get('roleOverrides', {}) is map
+      )
+        ? systemSettingsData().get('roleOverrides', {}).get(authEmail(), '')
         : '';
     }
 
@@ -91,13 +103,14 @@ service cloud.firestore {
     }
 
     function hasFacultyApprovalAccessSetting() {
-      return exists(/databases/$(database)/documents/systemSettings/global) &&
-        request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('facultyApprovalAccess', {});
+      return hasSystemSettings() &&
+        systemSettingsData().get('facultyApprovalAccess', {}) is map &&
+        authEmail() in systemSettingsData().get('facultyApprovalAccess', {});
     }
 
     function expectedFacultyCanApproveForEmail() {
       return hasFacultyApprovalAccessSetting()
-        ? get(/databases/$(database)/documents/systemSettings/global).data.get('facultyApprovalAccess', {}).get(request.auth.token.email, true)
+        ? systemSettingsData().get('facultyApprovalAccess', {}).get(authEmail(), true)
         : true;
     }
 
@@ -262,7 +275,7 @@ service cloud.firestore {
         request.resource.data.role == expectedRoleForEmail() &&
         request.resource.data.departmentId == 'dept_bca' &&
         request.resource.data.isActive == true &&
-        (!('email' in request.resource.data) || request.resource.data.email.lower() == request.auth.token.email.lower()) &&
+        (!('email' in request.resource.data) || (request.resource.data.email is string && request.resource.data.email.lower() == authEmail())) &&
         validSelfCanApproveOnCreate();
       allow update: if isActiveUser() && (
         (

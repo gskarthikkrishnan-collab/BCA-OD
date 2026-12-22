@@ -48,7 +48,11 @@ export async function ensureDepartmentsInitialized(): Promise<Department[]> {
   const bcaRef = doc(db, 'departments', BCA_DEPARTMENT.id);
   const bcaSnap = await getDoc(bcaRef);
   if (!bcaSnap.exists()) {
-    await setDoc(bcaRef, BCA_DEPARTMENT);
+    try {
+      await setDoc(bcaRef, BCA_DEPARTMENT);
+    } catch {
+      // Allow onboarding to continue with default BCA metadata if department seeding is restricted.
+    }
     return DEFAULT_DEPARTMENTS;
   }
   return [{ ...(bcaSnap.data() as Omit<Department, 'id'>), id: bcaSnap.id }];
@@ -389,11 +393,12 @@ export async function firebaseCompleteGoogleProfile(
       ? Math.min(3, Math.max(1, Number(input.year ?? 1)))
       : undefined;
 
+  const verifiedEmail = normalizeEmail(currentUser.email) || pending.email;
   const now = new Date().toISOString();
   const profile: UserProfile = {
     uid: currentUser.uid,
     name: input.name.trim(),
-    email: pending.email,
+    email: verifiedEmail,
     registerNumber: input.registerNumber.trim().toUpperCase(),
     role: authCheck.role,
     departmentId: BCA_DEPARTMENT.id,
@@ -409,7 +414,7 @@ export async function firebaseCompleteGoogleProfile(
       authCheck.role === 'hod'
         ? true
         : authCheck.role === 'faculty'
-          ? allowlist.facultyApprovalAccess?.[normalizeEmail(pending.email)] ?? true
+          ? allowlist.facultyApprovalAccess?.[verifiedEmail] ?? true
           : undefined,
     photoURL: pending.photoURL,
     isActive: true,
@@ -417,7 +422,18 @@ export async function firebaseCompleteGoogleProfile(
     updatedAt: now,
   };
 
-  await setDoc(doc(db, 'users', currentUser.uid), sanitizeFirestoreData(profile));
+  try {
+    await setDoc(doc(db, 'users', currentUser.uid), sanitizeFirestoreData(profile));
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === 'permission-denied') {
+      throw new Error(
+        `Missing or insufficient permissions while saving your profile (${verifiedEmail}). ` +
+          'Ensure the latest firestore.rules are published to Firebase and try signing in again.',
+      );
+    }
+    throw err;
+  }
 
   if (authCheck.role === 'hod' && dept && !dept.hodId) {
     await setDoc(doc(db, 'departments', dept.id), { hodId: currentUser.uid }, { merge: true });
