@@ -428,7 +428,7 @@ export async function firebaseCompleteGoogleProfile(
     const code = (err as { code?: string } | null)?.code;
     if (code === 'permission-denied') {
       throw new Error(
-        `Missing or insufficient permissions while saving your profile (${verifiedEmail}). ` +
+        `Missing or insufficient permissions while saving your profile (${verifiedEmail}, role: ${authCheck.role}). ` +
           'Ensure the latest firestore.rules are published to Firebase and try signing in again.',
       );
     }

@@ -71,7 +71,7 @@ service cloud.firestore {
     }
 
     function isAuthorizedEmail() {
-      return isHodEmail() || hasRoleOverride() || isFacultyEmail() || isLabAssistantEmail() || isAlphaDomain();
+      return isHodEmail() || isAlphaDomain() || hasRoleOverride() || isFacultyEmail() || isLabAssistantEmail();
     }
 
     function expectedRoleForEmail() {
@@ -116,17 +116,17 @@ service cloud.firestore {
 
     function validSelfCanApproveOnCreate() {
       return (
-        (expectedRoleForEmail() == 'hod' && request.resource.data.get('canApprove', true) == true) ||
-        (expectedRoleForEmail() == 'faculty' && request.resource.data.get('canApprove', true) == expectedFacultyCanApproveForEmail()) ||
-        (expectedRoleForEmail() in ['student', 'lab_assistant'] && request.resource.data.get('canApprove', false) == false)
+        (request.resource.data.role == 'hod' && request.resource.data.get('canApprove', true) == true) ||
+        (request.resource.data.role == 'faculty' && request.resource.data.get('canApprove', true) == expectedFacultyCanApproveForEmail()) ||
+        (request.resource.data.role in ['student', 'lab_assistant'] && request.resource.data.get('canApprove', false) == false)
       );
     }
 
     function validSelfCanApproveOnUpdate() {
       return (
-        (expectedRoleForEmail() == 'hod' && request.resource.data.get('canApprove', true) == true) ||
+        (request.resource.data.role == 'hod' && request.resource.data.get('canApprove', true) == true) ||
         (
-          expectedRoleForEmail() == 'faculty' &&
+          request.resource.data.role == 'faculty' &&
           (
             hasFacultyApprovalAccessSetting()
               ? request.resource.data.get('canApprove', true) == expectedFacultyCanApproveForEmail()
@@ -134,7 +134,7 @@ service cloud.firestore {
           )
         ) ||
         (
-          expectedRoleForEmail() in ['student', 'lab_assistant'] &&
+          request.resource.data.role in ['student', 'lab_assistant'] &&
           request.resource.data.get('canApprove', false) == false
         )
       );
