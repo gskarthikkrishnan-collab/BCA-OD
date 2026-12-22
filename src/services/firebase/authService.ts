@@ -48,7 +48,11 @@ export async function ensureDepartmentsInitialized(): Promise<Department[]> {
   const bcaRef = doc(db, 'departments', BCA_DEPARTMENT.id);
   const bcaSnap = await getDoc(bcaRef);
   if (!bcaSnap.exists()) {
-    await setDoc(bcaRef, BCA_DEPARTMENT);
+    try {
+      await setDoc(bcaRef, BCA_DEPARTMENT);
+    } catch {
+      // Allow onboarding to continue with default BCA metadata if department seeding is restricted.
+    }
     return DEFAULT_DEPARTMENTS;
   }
   return [{ ...(bcaSnap.data() as Omit<Department, 'id'>), id: bcaSnap.id }];
@@ -112,49 +116,159 @@ export function subscribeStaffDirectory(
   );
 }
 
-export async function fetchDynamicRoleAllowlist(): Promise<DynamicRoleAllowlist> {
+export interface DynamicRoleAllowlistWithMeta extends DynamicRoleAllowlist {
+  facultyApprovalAccess?: Record<string, boolean>;
+}
+
+export async function fetchDynamicRoleAllowlist(): Promise<DynamicRoleAllowlistWithMeta> {
   const clients = getFirebaseClients();
-  if (!clients) return { facultyEmails: [], labAssistantEmails: [] };
+  if (!clients) {
+    return {
+      facultyEmails: [],
+      removedFacultyEmails: [],
+      labAssistantEmails: [],
+      roleOverrides: {},
+      facultyApprovalAccess: {},
+    };
+  }
   try {
     const snap = await getDoc(doc(clients.db, 'systemSettings', 'global'));
-    if (!snap.exists()) return { facultyEmails: [], labAssistantEmails: [] };
+    if (!snap.exists()) {
+      return {
+        facultyEmails: [],
+        removedFacultyEmails: [],
+        labAssistantEmails: [],
+        roleOverrides: {},
+        facultyApprovalAccess: {},
+      };
+    }
     const data = snap.data() as Partial<SystemSettings>;
+    const rawOverrides = data.roleOverrides ?? {};
+    const roleOverrides: Record<string, UserRole> = {};
+    for (const [k, v] of Object.entries(rawOverrides)) {
+      const email = normalizeEmail(k);
+      if (email && (v === 'student' || v === 'faculty' || v === 'hod' || v === 'lab_assistant')) {
+        roleOverrides[email] = v;
+      }
+    }
+    const rawApproval = data.facultyApprovalAccess ?? {};
+    const facultyApprovalAccess: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(rawApproval)) {
+      const email = normalizeEmail(k);
+      if (email && typeof v === 'boolean') {
+        facultyApprovalAccess[email] = v;
+      }
+    }
     return {
       facultyEmails: Array.isArray(data.facultyEmails)
         ? data.facultyEmails.map((e) => normalizeEmail(e)).filter(Boolean)
         : [],
+      removedFacultyEmails: Array.isArray(data.removedFacultyEmails)
+        ? data.removedFacultyEmails.map((e) => normalizeEmail(e)).filter(Boolean)
+        : [],
       labAssistantEmails: Array.isArray(data.labAssistantEmails)
         ? data.labAssistantEmails.map((e) => normalizeEmail(e)).filter(Boolean)
         : [],
+      roleOverrides,
+      facultyApprovalAccess,
     };
   } catch {
-    return { facultyEmails: [], labAssistantEmails: [] };
+    return {
+      facultyEmails: [],
+      removedFacultyEmails: [],
+      labAssistantEmails: [],
+      roleOverrides: {},
+      facultyApprovalAccess: {},
+    };
   }
 }
 
 export async function firebaseUpdateRoleAllowlist(input: {
   facultyEmails: string[];
+  removedFacultyEmails?: string[];
   labAssistantEmails: string[];
-}): Promise<{ facultyEmails: string[]; labAssistantEmails: string[] }> {
+  roleOverrides?: Record<string, UserRole>;
+  facultyApprovalAccess?: Record<string, boolean>;
+}): Promise<{
+  facultyEmails: string[];
+  removedFacultyEmails: string[];
+  labAssistantEmails: string[];
+}> {
   const { db } = requireClients();
   const cleanFaculty = Array.from(
     new Set(input.facultyEmails.map((e) => normalizeEmail(e)).filter(Boolean)),
+  ).sort();
+  const cleanRemovedFaculty = Array.from(
+    new Set((input.removedFacultyEmails ?? []).map((e) => normalizeEmail(e)).filter(Boolean)),
   ).sort();
   const cleanLab = Array.from(
     new Set(input.labAssistantEmails.map((e) => normalizeEmail(e)).filter(Boolean)),
   ).sort();
 
+  const payload: Record<string, unknown> = {
+    facultyEmails: cleanFaculty,
+    removedFacultyEmails: cleanRemovedFaculty,
+    labAssistantEmails: cleanLab,
+    updatedAt: new Date().toISOString(),
+  };
+  if (input.roleOverrides !== undefined) {
+    payload.roleOverrides = input.roleOverrides;
+  }
+  if (input.facultyApprovalAccess !== undefined) {
+    payload.facultyApprovalAccess = input.facultyApprovalAccess;
+  }
+
+  await setDoc(doc(db, 'systemSettings', 'global'), sanitizeFirestoreData(payload), { merge: true });
+
+  return {
+    facultyEmails: cleanFaculty,
+    removedFacultyEmails: cleanRemovedFaculty,
+    labAssistantEmails: cleanLab,
+  };
+}
+
+export async function firebaseUpdateUserRoleAndPermissions(input: {
+  uid?: string;
+  email: string;
+  role?: UserRole;
+  canApprove?: boolean;
+}): Promise<void> {
+  const { db } = requireClients();
+  const email = normalizeEmail(input.email);
+  if (!email) throw new Error('A valid user email is required.');
+
+  const current = await fetchDynamicRoleAllowlist();
+  const nextRoleOverrides: Record<string, UserRole> = { ...(current.roleOverrides ?? {}) };
+  const nextApprovalAccess: Record<string, boolean> = { ...(current.facultyApprovalAccess ?? {}) };
+
+  if (input.role) {
+    nextRoleOverrides[email] = input.role;
+  }
+  if (input.canApprove !== undefined) {
+    nextApprovalAccess[email] = input.canApprove;
+  }
+
+  const now = new Date().toISOString();
   await setDoc(
     doc(db, 'systemSettings', 'global'),
     sanitizeFirestoreData({
-      facultyEmails: cleanFaculty,
-      labAssistantEmails: cleanLab,
-      updatedAt: new Date().toISOString(),
+      roleOverrides: nextRoleOverrides,
+      facultyApprovalAccess: nextApprovalAccess,
+      updatedAt: now,
     }),
     { merge: true },
   );
 
-  return { facultyEmails: cleanFaculty, labAssistantEmails: cleanLab };
+  if (input.uid) {
+    const userPatch: Record<string, unknown> = { updatedAt: now };
+    if (input.role) {
+      userPatch.role = input.role;
+    }
+    if (input.canApprove !== undefined) {
+      userPatch.canApprove = input.canApprove;
+    }
+    await setDoc(doc(db, 'users', input.uid), sanitizeFirestoreData(userPatch), { merge: true });
+  }
 }
 
 export async function fetchAllDepartmentUsers(departmentId?: string): Promise<UserProfile[]> {
@@ -205,10 +319,20 @@ export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
       await signOut(auth);
       throw new Error('This account has been deactivated.');
     }
-    // Keep role and BCA department aligned with authPolicy
+    const email = normalizeEmail(cred.user.email);
+    const configuredCanApprove = allowlist.facultyApprovalAccess?.[email];
+    const effectiveCanApprove =
+      authCheck.role === 'hod'
+        ? true
+        : authCheck.role === 'faculty'
+          ? configuredCanApprove ?? existing.canApprove ?? true
+          : existing.canApprove;
+
+    // Keep role, approval permission, and BCA department aligned with authPolicy
     if (
       existing.role !== authCheck.role ||
-      existing.departmentId !== BCA_DEPARTMENT.id
+      existing.departmentId !== BCA_DEPARTMENT.id ||
+      (authCheck.role === 'faculty' && existing.canApprove !== effectiveCanApprove)
     ) {
       const { db } = requireClients();
       const updated: UserProfile = sanitizeFirestoreData({
@@ -217,6 +341,9 @@ export async function firebaseSignInWithGoogle(): Promise<GoogleSignInOutcome> {
         departmentId: BCA_DEPARTMENT.id,
         departmentCode: BCA_DEPARTMENT.code,
         departmentName: BCA_DEPARTMENT.name,
+        ...(authCheck.role === 'faculty' || authCheck.role === 'hod'
+          ? { canApprove: effectiveCanApprove }
+          : {}),
         ...(authCheck.role === 'student'
           ? { year: Math.min(3, Math.max(1, Number(existing.year ?? 1))) }
           : {}),
@@ -266,11 +393,12 @@ export async function firebaseCompleteGoogleProfile(
       ? Math.min(3, Math.max(1, Number(input.year ?? 1)))
       : undefined;
 
+  const verifiedEmail = normalizeEmail(currentUser.email) || pending.email;
   const now = new Date().toISOString();
   const profile: UserProfile = {
     uid: currentUser.uid,
     name: input.name.trim(),
-    email: pending.email,
+    email: verifiedEmail,
     registerNumber: input.registerNumber.trim().toUpperCase(),
     role: authCheck.role,
     departmentId: BCA_DEPARTMENT.id,
@@ -282,13 +410,30 @@ export async function firebaseCompleteGoogleProfile(
         ? (input.section?.trim().toUpperCase() || 'A')
         : undefined,
     classAdvisorId: authCheck.role === 'student' ? input.classAdvisorId || undefined : undefined,
+    canApprove:
+      authCheck.role === 'hod'
+        ? true
+        : authCheck.role === 'faculty'
+          ? allowlist.facultyApprovalAccess?.[verifiedEmail] ?? true
+          : undefined,
     photoURL: pending.photoURL,
     isActive: true,
     createdAt: now,
     updatedAt: now,
   };
 
-  await setDoc(doc(db, 'users', currentUser.uid), sanitizeFirestoreData(profile));
+  try {
+    await setDoc(doc(db, 'users', currentUser.uid), sanitizeFirestoreData(profile));
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === 'permission-denied') {
+      throw new Error(
+        `Missing or insufficient permissions while saving your profile (${verifiedEmail}). ` +
+          'Ensure the latest firestore.rules are published to Firebase and try signing in again.',
+      );
+    }
+    throw err;
+  }
 
   if (authCheck.role === 'hod' && dept && !dept.hodId) {
     await setDoc(doc(db, 'departments', dept.id), { hodId: currentUser.uid }, { merge: true });

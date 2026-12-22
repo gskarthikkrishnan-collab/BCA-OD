@@ -22,6 +22,7 @@ import {
   firebaseSubscribeOdRequests,
   firebaseSubscribeStaff,
   firebaseUpdateRoleAllowlist,
+  firebaseUpdateUserRoleAndPermissions,
   firebaseVerifyCompletionEvidence,
   firebaseVerifyOdRef,
   type CompleteOdRequestsInput,
@@ -41,6 +42,7 @@ import type {
   SportsResultType,
   SystemSettings,
   UserProfile,
+  UserRole,
 } from '@/types/domain';
 
 function assertFirebaseReady() {
@@ -264,9 +266,26 @@ export const dataRepository = {
 
   async updateRoleAllowlist(input: {
     facultyEmails: string[];
+    removedFacultyEmails?: string[];
     labAssistantEmails: string[];
-  }): Promise<{ facultyEmails: string[]; labAssistantEmails: string[] }> {
+    roleOverrides?: Record<string, UserRole>;
+    facultyApprovalAccess?: Record<string, boolean>;
+  }): Promise<{
+    facultyEmails: string[];
+    removedFacultyEmails: string[];
+    labAssistantEmails: string[];
+  }> {
     assertFirebaseReady();
     return firebaseUpdateRoleAllowlist(input);
+  },
+
+  async updateUserRoleAndPermissions(input: {
+    uid?: string;
+    email: string;
+    role?: UserRole;
+    canApprove?: boolean;
+  }): Promise<void> {
+    assertFirebaseReady();
+    return firebaseUpdateUserRoleAndPermissions(input);
   },
 };

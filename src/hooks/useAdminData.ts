@@ -1,3 +1,4 @@
+import type { UserRole } from '@/types/domain';
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataRepository } from '@/services/dataRepository';
@@ -56,8 +57,31 @@ export function useDepartmentUsers(departmentId?: string) {
 export function useUpdateRoleAllowlistMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { facultyEmails: string[]; labAssistantEmails: string[] }) =>
-      dataRepository.updateRoleAllowlist(input),
+    mutationFn: (input: {
+      facultyEmails: string[];
+      removedFacultyEmails?: string[];
+      labAssistantEmails: string[];
+      roleOverrides?: Record<string, UserRole>;
+      facultyApprovalAccess?: Record<string, boolean>;
+    }) => dataRepository.updateRoleAllowlist(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['systemSettings'] });
+      queryClient.invalidateQueries({ queryKey: ['staffList'] });
+      queryClient.invalidateQueries({ queryKey: ['facultyList'] });
+      queryClient.invalidateQueries({ queryKey: ['departmentUsers'] });
+    },
+  });
+}
+
+export function useUpdateUserRoleAndPermissionsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      uid?: string;
+      email: string;
+      role?: UserRole;
+      canApprove?: boolean;
+    }) => dataRepository.updateUserRoleAndPermissions(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['systemSettings'] });
       queryClient.invalidateQueries({ queryKey: ['staffList'] });

@@ -10,7 +10,12 @@ import {
   useOdRequests,
   useReviewOdMutation,
 } from '@/hooks/useOdRequests';
-import { useDepartmentUsers, useSystemSettings, useUpdateRoleAllowlistMutation } from '@/hooks/useAdminData';
+import {
+  useDepartmentUsers,
+  useSystemSettings,
+  useUpdateRoleAllowlistMutation,
+  useUpdateUserRoleAndPermissionsMutation,
+} from '@/hooks/useAdminData';
 import { FACULTY_EMAILS, HOD_EMAIL, LAB_ASSISTANT_EMAILS, normalizeEmail } from '@/lib/authPolicy';
 import { calculateOdDays } from '@/lib/utils';
 import { SPRING_SNAPPY, staggerContainer, staggerItem } from '@/lib/motion';
@@ -24,7 +29,7 @@ import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { DashboardSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { HodOverrideTargetStatus } from '@/services/firebase/odService';
-import type { OdRequest } from '@/types/domain';
+import type { OdRequest, UserRole } from '@/types/domain';
 
 type HodTab = 'pending_hod' | 'partially_approved' | 'approved' | 'rejected' | 'all' | 'staff';
 
@@ -36,6 +41,7 @@ export function HodDashboardPage() {
   const { data: settings } = useSystemSettings();
   const { data: deptUsers = [] } = useDepartmentUsers(user?.departmentId);
   const updateAllowlistMutation = useUpdateRoleAllowlistMutation();
+  const updateUserPermissionsMutation = useUpdateUserRoleAndPermissionsMutation();
   const reviewMutation = useReviewOdMutation();
   const hodOverrideMutation = useHodOverrideOdMutation();
   const deleteOdMutation = useDeleteOdMutation();
@@ -59,10 +65,15 @@ export function HodDashboardPage() {
   const [completionTarget, setCompletionTarget] = useState<OdRequest | null>(null);
   const [newFacultyEmail, setNewFacultyEmail] = useState('');
   const [newLabEmail, setNewLabEmail] = useState('');
+  const [userSearch, setUserSearch] = useState('');
 
   const dynamicFacultyEmails = useMemo(
     () => (settings?.facultyEmails ?? []).map((e) => normalizeEmail(e)).filter(Boolean),
     [settings?.facultyEmails],
+  );
+  const removedFacultyEmails = useMemo(
+    () => (settings?.removedFacultyEmails ?? []).map((e) => normalizeEmail(e)).filter(Boolean),
+    [settings?.removedFacultyEmails],
   );
   const dynamicLabEmails = useMemo(
     () => (settings?.labAssistantEmails ?? []).map((e) => normalizeEmail(e)).filter(Boolean),
@@ -72,14 +83,33 @@ export function HodDashboardPage() {
     () => new Set(FACULTY_EMAILS.map((e) => normalizeEmail(e))),
     [],
   );
-  const allFacultyEmails = useMemo(
-    () => Array.from(new Set([...FACULTY_EMAILS.map((e) => normalizeEmail(e)), ...dynamicFacultyEmails])).sort(),
-    [dynamicFacultyEmails],
+  const removedFacultySet = useMemo(
+    () => new Set(removedFacultyEmails),
+    [removedFacultyEmails],
   );
+  const allFacultyEmails = useMemo(() => {
+    const fromAllowlist = [...FACULTY_EMAILS.map((e) => normalizeEmail(e)), ...dynamicFacultyEmails].filter(
+      (e) => e && !removedFacultySet.has(e),
+    );
+    const fromAssignedUsers = deptUsers
+      .filter((u) => u.role === 'faculty')
+      .map((u) => normalizeEmail(u.email));
+    return Array.from(new Set([...fromAllowlist, ...fromAssignedUsers])).sort();
+  }, [dynamicFacultyEmails, removedFacultySet, deptUsers]);
   const allLabEmails = useMemo(
     () => Array.from(new Set([...LAB_ASSISTANT_EMAILS.map((e) => normalizeEmail(e)), ...dynamicLabEmails])).sort(),
     [dynamicLabEmails],
   );
+  const filteredDeptUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return deptUsers;
+    return deptUsers.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.registerNumber ?? '').toLowerCase().includes(q),
+    );
+  }, [deptUsers, userSearch]);
 
   const pendingHod = useMemo(
     () =>
@@ -162,9 +192,18 @@ export function HodDashboardPage() {
       return;
     }
     try {
+      const nextFacultyEmails = builtInFacultySet.has(email)
+        ? dynamicFacultyEmails
+        : Array.from(new Set([...dynamicFacultyEmails, email]));
+      const nextRemovedFaculty = removedFacultyEmails.filter((e) => e !== email);
       await updateAllowlistMutation.mutateAsync({
-        facultyEmails: [...dynamicFacultyEmails, email],
+        facultyEmails: nextFacultyEmails,
+        removedFacultyEmails: nextRemovedFaculty,
         labAssistantEmails: dynamicLabEmails,
+        facultyApprovalAccess: {
+          ...(settings?.facultyApprovalAccess ?? {}),
+          [email]: settings?.facultyApprovalAccess?.[email] ?? true,
+        },
       });
       setNewFacultyEmail('');
       showToast({ variant: 'success', title: 'Faculty access granted', description: email });
@@ -178,17 +217,13 @@ export function HodDashboardPage() {
   };
 
   const handleRemoveFacultyEmail = async (email: string) => {
-    if (builtInFacultySet.has(email)) {
-      showToast({
-        variant: 'info',
-        title: 'Core faculty email',
-        description: `${email} is configured in the app allowlist (authPolicy.ts).`,
-      });
-      return;
-    }
     try {
+      const nextRemoved = builtInFacultySet.has(email)
+        ? Array.from(new Set([...removedFacultyEmails, email]))
+        : removedFacultyEmails.filter((e) => e !== email);
       await updateAllowlistMutation.mutateAsync({
         facultyEmails: dynamicFacultyEmails.filter((e) => e !== email),
+        removedFacultyEmails: nextRemoved,
         labAssistantEmails: dynamicLabEmails,
       });
       showToast({ variant: 'success', title: 'Faculty access removed', description: email });
@@ -196,6 +231,61 @@ export function HodDashboardPage() {
       showToast({
         variant: 'error',
         title: 'Could not remove faculty',
+        description: err instanceof Error ? err.message : 'Update failed.',
+      });
+    }
+  };
+
+  const handleToggleApprovalAccess = async (email: string, nextCanApprove: boolean) => {
+    const profile = deptUsers.find((u) => normalizeEmail(u.email) === email);
+    try {
+      await updateUserPermissionsMutation.mutateAsync({
+        uid: profile?.uid,
+        email,
+        canApprove: nextCanApprove,
+      });
+      showToast({
+        variant: 'success',
+        title: nextCanApprove ? 'Approval access granted' : 'Approval access revoked',
+        description: profile?.name ? `${profile.name} (${email})` : email,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Could not update approval access',
+        description: err instanceof Error ? err.message : 'Update failed.',
+      });
+    }
+  };
+
+  const handleAssignRole = async (
+    targetUser: { uid: string; name: string; email: string; canApprove?: boolean },
+    nextRole: UserRole,
+  ) => {
+    if (normalizeEmail(targetUser.email) === normalizeEmail(HOD_EMAIL) || targetUser.uid === user?.uid) {
+      showToast({
+        variant: 'info',
+        title: 'Primary HOD protected',
+        description: 'Cannot reassign the primary HOD account role.',
+      });
+      return;
+    }
+    try {
+      await updateUserPermissionsMutation.mutateAsync({
+        uid: targetUser.uid,
+        email: targetUser.email,
+        role: nextRole,
+        ...(nextRole === 'faculty' && targetUser.canApprove === undefined ? { canApprove: true } : {}),
+      });
+      showToast({
+        variant: 'success',
+        title: 'Role updated',
+        description: `${targetUser.name} is now ${nextRole.replace('_', ' ').toUpperCase()}.`,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Could not assign role',
         description: err instanceof Error ? err.message : 'Update failed.',
       });
     }
@@ -214,6 +304,7 @@ export function HodDashboardPage() {
     try {
       await updateAllowlistMutation.mutateAsync({
         facultyEmails: dynamicFacultyEmails,
+        removedFacultyEmails,
         labAssistantEmails: [...dynamicLabEmails, email],
       });
       setNewLabEmail('');
@@ -231,6 +322,7 @@ export function HodDashboardPage() {
     try {
       await updateAllowlistMutation.mutateAsync({
         facultyEmails: dynamicFacultyEmails,
+        removedFacultyEmails,
         labAssistantEmails: dynamicLabEmails.filter((e) => e !== email),
       });
       showToast({ variant: 'success', title: 'Lab Assistant removed', description: email });
@@ -546,6 +638,8 @@ export function HodDashboardPage() {
               {allFacultyEmails.map((email) => {
                 const isCore = builtInFacultySet.has(email);
                 const profile = deptUsers.find((u) => normalizeEmail(u.email) === email);
+                const canApprove =
+                  settings?.facultyApprovalAccess?.[email] ?? profile?.canApprove ?? true;
                 return (
                   <div
                     key={email}
@@ -558,10 +652,23 @@ export function HodDashboardPage() {
                       </p>
                       <p className="text-[11px] text-[var(--text-secondary)]">
                         {profile ? 'Registered Faculty Account' : 'Authorized · Awaiting first sign-in'}
-                        {isCore ? ' · Core Allowlist' : ' · Added by Admin'}
+                        {isCore ? ' · Core Allowlist' : ' · Added by HOD'}
+                        {' · '}
+                        <span className={canApprove ? 'text-emerald-600 font-medium' : 'text-amber-600 font-medium'}>
+                          {canApprove ? 'Approval Access: Granted' : 'Approval Access: Revoked'}
+                        </span>
                       </p>
                     </div>
-                    {!isCore && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AnimatedButton
+                        variant={canApprove ? 'secondary' : 'primary'}
+                        size="sm"
+                        onClick={() => void handleToggleApprovalAccess(email, !canApprove)}
+                        disabled={updateUserPermissionsMutation.isPending}
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        <span>{canApprove ? 'Revoke Approval' : 'Grant Approval'}</span>
+                      </AnimatedButton>
                       <AnimatedButton
                         variant="danger"
                         size="sm"
@@ -571,7 +678,7 @@ export function HodDashboardPage() {
                         <Trash2 className="h-3 w-3" />
                         <span>Remove</span>
                       </AnimatedButton>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -648,6 +755,81 @@ export function HodDashboardPage() {
                         <Trash2 className="h-3 w-3" />
                         <span>Remove</span>
                       </AnimatedButton>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SurfaceGlowCard>
+
+          {/* Department Users & Role Assignment */}
+          <SurfaceGlowCard className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                  <Users className="h-4 w-4" />
+                  <span>Department Users &amp; Role Assignment</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Assign roles (Student, Faculty, Lab Assistant, or HOD) to registered department users.
+                </p>
+              </div>
+              <span className="rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                {deptUsers.length} Users
+              </span>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
+              <input
+                type="search"
+                placeholder="Search user by name, email, or register number..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                className="h-10 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] pl-9 pr-4 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+              />
+            </div>
+
+            {filteredDeptUsers.length === 0 ? (
+              <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)]">
+                No department users match your search.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--border-hairline)]/60 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-inset)]">
+                {filteredDeptUsers.map((deptUser) => {
+                  const isProtectedHod =
+                    normalizeEmail(deptUser.email) === normalizeEmail(HOD_EMAIL) ||
+                    deptUser.uid === user?.uid;
+                  return (
+                    <div
+                      key={deptUser.uid}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-[var(--text-primary)] truncate">
+                          {deptUser.name}
+                          {deptUser.registerNumber ? ` (${deptUser.registerNumber})` : ''}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)] font-mono truncate">
+                          {deptUser.email}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label={`Assign role for ${deptUser.name}`}
+                          value={deptUser.role}
+                          disabled={isProtectedHod || updateUserPermissionsMutation.isPending}
+                          onChange={(e) =>
+                            void handleAssignRole(deptUser, e.target.value as UserRole)
+                          }
+                          className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] disabled:opacity-60 cursor-pointer"
+                        >
+                          <option value="student">Student</option>
+                          <option value="faculty">Faculty</option>
+                          <option value="lab_assistant">Lab Assistant</option>
+                          <option value="hod">HOD</option>
+                        </select>
+                      </div>
                     </div>
                   );
                 })}

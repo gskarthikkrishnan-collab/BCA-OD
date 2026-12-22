@@ -70,6 +70,33 @@ describe('Approval State Machine, Role Authorization & QR Parsing', () => {
     ).not.toThrow();
   });
 
+  it('blocks faculty without HOD-granted approval access from approving or completing ODs', () => {
+    const restrictedFaculty = { ...TEST_USERS.faculty, canApprove: false };
+    expect(() =>
+      assertTransitionAuthorized({
+        request: TEST_REQUESTS.pendingFaculty,
+        actor: restrictedFaculty,
+        nextStatus: 'approved',
+      }),
+    ).toThrowError('approval permission');
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: { ...TEST_REQUESTS.pendingFaculty, status: 'partially_approved' },
+        actor: restrictedFaculty,
+        nextStatus: 'approved',
+      }),
+    ).toThrowError('approval permission');
+
+    expect(() =>
+      assertTransitionAuthorized({
+        request: TEST_REQUESTS.pendingFaculty,
+        actor: { ...TEST_USERS.faculty, canApprove: true },
+        nextStatus: 'approved',
+      }),
+    ).not.toThrow();
+  });
+
   it('blocks external-department HOD from approving BCA requests', () => {
     expect(() =>
       assertTransitionAuthorized({

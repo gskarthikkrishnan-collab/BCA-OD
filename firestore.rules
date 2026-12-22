@@ -4,53 +4,84 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null && request.auth.token.email is string;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function hasSystemSettings() {
+      return exists(/databases/$(database)/documents/systemSettings/global);
+    }
+
+    function systemSettingsData() {
+      return get(/databases/$(database)/documents/systemSettings/global).data;
+    }
+
+    function isEmailInSettingsList(field) {
+      return hasSystemSettings() &&
+        systemSettingsData().get(field, []) is list &&
+        authEmail() in systemSettingsData().get(field, []);
     }
 
     // Update HOD and Faculty allowlists here to match src/lib/authPolicy.ts
     function isHodEmail() {
-      return isSignedIn() && request.auth.token.email == 'gskarthikkrishnan@gmail.com';
+      return isSignedIn() && authEmail() == 'gskarthikkrishnan@gmail.com';
     }
 
     function isFacultyEmail() {
       return isSignedIn() && (
-        request.auth.token.email in [
-          'karthikkrishnangs@gmail.com',
-          'sumanseervi30628@gmail.com'
-        ] ||
+        !isEmailInSettingsList('removedFacultyEmails') &&
         (
-          exists(/databases/$(database)/documents/systemSettings/global) &&
-          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('facultyEmails', [])
+          authEmail() in [
+            'karthikkrishnangs@gmail.com',
+            'sumanseervi30628@gmail.com',
+            'pavithrasam27@gmail.com'
+          ] ||
+          isEmailInSettingsList('facultyEmails')
         )
       );
     }
 
     function isLabAssistantEmail() {
       return isSignedIn() && (
-        request.auth.token.email in [
+        authEmail() in [
           'coderkarthik01@gmail.com'
         ] ||
-        (
-          exists(/databases/$(database)/documents/systemSettings/global) &&
-          request.auth.token.email in get(/databases/$(database)/documents/systemSettings/global).data.get('labAssistantEmails', [])
-        )
+        isEmailInSettingsList('labAssistantEmails')
       );
     }
 
     function isAlphaDomain() {
-      return isSignedIn() && request.auth.token.email.matches('.*@alphagroup\\.edu$');
+      return isSignedIn() && authEmail().matches('.*@alphagroup\\.edu$');
+    }
+
+    function roleOverrideForEmail() {
+      return (
+        hasSystemSettings() &&
+        systemSettingsData().get('roleOverrides', {}) is map
+      )
+        ? systemSettingsData().get('roleOverrides', {}).get(authEmail(), '')
+        : '';
+    }
+
+    function hasRoleOverride() {
+      return roleOverrideForEmail() in ['student', 'faculty', 'hod', 'lab_assistant'];
     }
 
     function isAuthorizedEmail() {
-      return isHodEmail() || isFacultyEmail() || isLabAssistantEmail() || isAlphaDomain();
+      return isHodEmail() || hasRoleOverride() || isFacultyEmail() || isLabAssistantEmail() || isAlphaDomain();
     }
 
     function expectedRoleForEmail() {
       return isHodEmail()
         ? 'hod'
-        : (isFacultyEmail()
-            ? 'faculty'
-            : (isLabAssistantEmail() ? 'lab_assistant' : 'student'));
+        : (hasRoleOverride()
+            ? roleOverrideForEmail()
+            : (isFacultyEmail()
+                ? 'faculty'
+                : (isLabAssistantEmail() ? 'lab_assistant' : 'student')));
     }
 
     function currentUserDoc() {
@@ -65,6 +96,48 @@ service cloud.firestore {
 
     function hasRole(role) {
       return isActiveUser() && currentUserDoc().role == role;
+    }
+
+    function hasFacultyApprovalAccess() {
+      return hasRole('faculty') && currentUserDoc().get('canApprove', true) == true;
+    }
+
+    function hasFacultyApprovalAccessSetting() {
+      return hasSystemSettings() &&
+        systemSettingsData().get('facultyApprovalAccess', {}) is map &&
+        authEmail() in systemSettingsData().get('facultyApprovalAccess', {});
+    }
+
+    function expectedFacultyCanApproveForEmail() {
+      return hasFacultyApprovalAccessSetting()
+        ? systemSettingsData().get('facultyApprovalAccess', {}).get(authEmail(), true)
+        : true;
+    }
+
+    function validSelfCanApproveOnCreate() {
+      return (
+        (expectedRoleForEmail() == 'hod' && request.resource.data.get('canApprove', true) == true) ||
+        (expectedRoleForEmail() == 'faculty' && request.resource.data.get('canApprove', true) == expectedFacultyCanApproveForEmail()) ||
+        (expectedRoleForEmail() in ['student', 'lab_assistant'] && request.resource.data.get('canApprove', false) == false)
+      );
+    }
+
+    function validSelfCanApproveOnUpdate() {
+      return (
+        (expectedRoleForEmail() == 'hod' && request.resource.data.get('canApprove', true) == true) ||
+        (
+          expectedRoleForEmail() == 'faculty' &&
+          (
+            hasFacultyApprovalAccessSetting()
+              ? request.resource.data.get('canApprove', true) == expectedFacultyCanApproveForEmail()
+              : request.resource.data.get('canApprove', null) == resource.data.get('canApprove', null)
+          )
+        ) ||
+        (
+          expectedRoleForEmail() in ['student', 'lab_assistant'] &&
+          request.resource.data.get('canApprove', false) == false
+        )
+      );
     }
 
     function isActiveBcaFaculty(uid) {
@@ -194,18 +267,44 @@ service cloud.firestore {
     }
 
     // Users collection: Google-verified email determines role; BCA-only department enforced.
+    // Only an authorized HOD can change roles, approval access (canApprove), or isActive.
     match /users/{uid} {
       allow read: if isAuthorizedEmail();
       allow create: if isAuthorizedEmail() &&
         request.auth.uid == uid &&
         request.resource.data.role == expectedRoleForEmail() &&
         request.resource.data.departmentId == 'dept_bca' &&
-        request.resource.data.isActive == true;
-      allow update: if isActiveUser() &&
-        request.auth.uid == uid &&
-        request.resource.data.role == expectedRoleForEmail() &&
-        request.resource.data.departmentId == 'dept_bca' &&
-        request.resource.data.isActive == resource.data.isActive;
+        request.resource.data.isActive == true &&
+        (!('email' in request.resource.data) || (request.resource.data.email is string && request.resource.data.email.lower() == authEmail())) &&
+        validSelfCanApproveOnCreate();
+      allow update: if isActiveUser() && (
+        (
+          request.auth.uid == uid &&
+          request.resource.data.role == expectedRoleForEmail() &&
+          request.resource.data.departmentId == 'dept_bca' &&
+          request.resource.data.isActive == resource.data.isActive &&
+          (!('email' in resource.data) || request.resource.data.email == resource.data.email) &&
+          validSelfCanApproveOnUpdate()
+        ) ||
+        (
+          hasRole('hod') &&
+          resource.data.departmentId == 'dept_bca' &&
+          request.resource.data.departmentId == 'dept_bca' &&
+          request.resource.data.role in ['student', 'faculty', 'hod', 'lab_assistant'] &&
+          (
+            resource.data.get('email', '') != 'gskarthikkrishnan@gmail.com' ||
+            request.resource.data.role == 'hod'
+          ) &&
+          (!('canApprove' in request.resource.data) || request.resource.data.canApprove is bool) &&
+          request.resource.data.isActive is bool &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'role',
+            'canApprove',
+            'isActive',
+            'updatedAt'
+          ])
+        )
+      );
       allow delete: if false;
     }
 
@@ -261,7 +360,7 @@ service cloud.firestore {
         ) ||
         // Initial Faculty / Assigned Staff / Coordinator review -> partially_approved (or rejected)
         (
-          hasRole('faculty') &&
+          hasFacultyApprovalAccess() &&
           resource.data.studentId != request.auth.uid &&
           resource.data.departmentId == 'dept_bca' &&
           resource.data.status in ['pending_coordinator', 'pending_faculty', 'pending_hod'] &&
@@ -291,7 +390,7 @@ service cloud.firestore {
         ) ||
         // Staff-controlled Event Completion Confirmation (partially_approved -> approved)
         (
-          (hasRole('lab_assistant') || hasRole('faculty') || hasRole('hod')) &&
+          (hasRole('lab_assistant') || hasFacultyApprovalAccess() || hasRole('hod')) &&
           resource.data.studentId != request.auth.uid &&
           resource.data.departmentId == 'dept_bca' &&
           resource.data.status == 'partially_approved' &&

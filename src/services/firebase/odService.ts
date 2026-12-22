@@ -21,6 +21,7 @@ import {
   fetchLabAssistantDirectory,
   fetchStaffDirectory,
   firebaseUpdateRoleAllowlist,
+  firebaseUpdateUserRoleAndPermissions,
   subscribeStaffDirectory,
 } from './authService';
 import { BCA_DEPARTMENT, DEFAULT_SYSTEM_SETTINGS } from '@/lib/seedData';
@@ -1668,7 +1669,7 @@ export async function firebaseListAllDepartmentUsers(departmentId?: string): Pro
   return fetchAllDepartmentUsers(departmentId);
 }
 
-export { firebaseUpdateRoleAllowlist };
+export { firebaseUpdateRoleAllowlist, firebaseUpdateUserRoleAndPermissions };
 
 export async function firebaseGetSystemSettings(): Promise<SystemSettings> {
   const clients = getFirebaseClients();
